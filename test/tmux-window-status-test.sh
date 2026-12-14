@@ -39,12 +39,13 @@ echo "== Claude Code state (@claude, set by claude/hooks/tmux-claude-state.sh)"
 mkdir "$T/bin"
 cat > "$T/bin/osascript" <<EOF
 #!/bin/sh
-shift 6
+shift 7
 IFS='|'
 echo "\$*" > "$T/notified"
 EOF
 chmod +x "$T/bin/osascript"
-state() { echo '{}' | PATH="$T/bin:$PATH" TMUX_PANE="$P0" sh "$HOOK" "$1"; }
+# state STATE [HOOK-INPUT]
+state() { printf '%s' "${2:-"{}"}" | PATH="$T/bin:$PATH" TMUX_PANE="$P0" sh "$HOOK" "$1"; }
 claude_option() { tmux show-options -p -v -t "$P0" @claude 2>/dev/null; }
 # The notification sent since the last call, or nothing (the hook sends it in
 # the background, so wait up to a second for it)
@@ -88,14 +89,27 @@ state busy
 state idle
 N=$(notification)
 check "end of the work notifies, with the session, the window and the directory" \
-  '[ "$N" = "Claude Code: 完了|w:0|$(basename "$(pwd -P)")" ]' 'echo "$N"'
+  '[ "$N" = "Claude Code: 完了 · w:0||$(basename "$(pwd -P)")" ]' 'echo "$N"'
 
-tmux select-pane -t "$P0" -T "fix the build"
+# Claude Code puts the topic in the pane title, after a symbol for its state
+tmux select-pane -t "$P0" -T "✳ fix the build"
 state busy
-state ask
+state idle '{"last_assistant_message":"**Fixed.** The build\npasses now."}'
 N=$(notification)
-check "question notifies, with the pane title" \
-  '[ "$N" = "Claude Code: 回答待ち|w:0|fix the build" ]' 'echo "$N"'
+check "topic of the session is the subtitle, the last message of Claude the body" \
+  '[ "$N" = "Claude Code: 完了 · w:0|fix the build|Fixed. The build passes now." ]' 'echo "$N"'
+
+state busy
+state ask '{"tool_name":"Bash","tool_input":{"command":"rm -rf build"}}'
+N=$(notification)
+check "permission prompt notifies, with the tool and the command" \
+  '[ "$N" = "Claude Code: 許可待ち · w:0|fix the build|Bash rm -rf build" ]' 'echo "$N"'
+
+state busy
+state ask '{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?"}]}}'
+N=$(notification)
+check "question notifies, with the question" \
+  '[ "$N" = "Claude Code: 質問 · w:0|fix the build|Which one?" ]' 'echo "$N"'
 
 state ask
 N=$(notification)
