@@ -38,6 +38,17 @@ session id は Claude Code が書き出す `~/.claude/sessions/<pid>.json` (非�
 0:claude*  1:$  2:pnpm  3:api:claude
 ```
 
+`prefix + w` の一覧も同じ表示にする。こちらはペインの行も出るので、選択中でないペインの状態も分かる。
+プログラムが付けたペインのタイトル (Claude Code の話題など) は後ろに残し、
+新しいペインに入っているホスト名は表示しない。
+
+```
+(0)  - work: 3 windows
+(1)  ├─> + 0: claude...*: "✳ タイトル"
+(2)  ├─> + 1: $-
+(3)  └─> + 2: api:pnpm
+```
+
 - コマンドを実行中 : コマンドラインの先頭の語 (`claude --resume ...` なら `claude`)。
   `zsh/tmux-pane-command.zsh` が記録する `@command` から取る。
   `@command` に記録されないコマンド (複数行のコマンドなど) は、前面のプロセス名を表示する。

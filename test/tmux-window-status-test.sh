@@ -1,6 +1,6 @@
 #!/bin/sh
-# Tests for the window list format in .tmux.conf (window-status-format) and
-# the Claude Code hook that feeds it (claude/hooks/tmux-claude-state.sh).
+# Tests for the window lists in .tmux.conf (the status line and the prefix + w
+# tree) and the Claude Code hook that feeds them (claude/hooks/tmux-claude-state.sh).
 # Runs against a throwaway tmux server (own socket); the real tmux sessions
 # are not touched.   usage: sh test/tmux-window-status-test.sh
 set -u
@@ -11,15 +11,16 @@ T=$(mktemp -d /tmp/tmxw.XXXXXX)
 unset TMUX TMUX_PANE
 export TMUX_TMPDIR="$T"
 fail=0
-check() { if eval "$2"; then echo "PASS: $1"; else echo "FAIL: $1 (got [$(label)])"; fail=1; fi; }
+# check NAME CONDITION [COMMAND printing what was got, for the failure message]
+check() { if eval "$2"; then echo "PASS: $1"; else echo "FAIL: $1 (got [$(eval "${3:-label}")])"; fail=1; fi; }
 wait_for() { n=0; until eval "$1"; do n=$((n+1)); [ $n -ge 50 ] && return 1; sleep 0.1; done; }
 
 # What the status line shows for a window (default: window 0)
 label() { tmux display-message -p -t "w:${1:-0}" "#{E:${2:-window-status-format}}" 2>/dev/null; }
 
 # Only the window list lines: the rest of .tmux.conf needs the real environment
-grep -E '^setw? -g window-status-(current-)?format ' "$REPO/.tmux.conf" > "$T/test.conf"
-check ".tmux.conf sets both window list formats" '[ "$(wc -l < "$T/test.conf")" -eq 2 ]'
+grep -E '^(set -g @(pane|tree)_|setw? -g window-status-(current-)?format |bind w )' "$REPO/.tmux.conf" > "$T/test.conf"
+check ".tmux.conf sets the window list formats" '[ "$(wc -l < "$T/test.conf")" -eq 7 ]' 'cat "$T/test.conf"'
 
 echo "== one pane"
 tmux -f "$T/test.conf" new-session -d -s w -x 200 -y 50 "zsh -f"
@@ -89,6 +90,32 @@ check "window renamed by hand keeps its name" '[ "$(label)" = "0:api:sleep*" ]'
 tmux new-window -d -t w:1 "zsh -f"
 wait_for '[ "$(label 1)" = "1:\$ " ]'
 check "window without flags ends with a space" '[ "$(label 1)" = "1:\$ " ]'
+
+echo "== prefix + w tree"
+# One line of the tree as choose-tree formats it:   tree window|pane TARGET
+tree() { tmux display-message -p -t "$2" "#{E:@tree_$1}" 2>/dev/null; }
+
+check "prefix + w uses the tree formats" \
+  'tmux list-keys -T prefix w | grep -q "@tree_window"' 'tmux list-keys -T prefix w'
+
+check "window with several panes shows its name, the active pane and its flags" \
+  '[ "$(tree window w:0)" = "api:sleep*" ]' 'tree window w:0'
+check "active pane is marked with *" '[ "$(tree pane w:0)" = "sleep*" ]' 'tree pane w:0'
+check "other pane shows its own command" '[ "$(tree pane "$P1")" = "pnpm" ]' 'tree pane "$P1"'
+
+tmux select-pane -t "$P1" -T "dev server"
+check "pane title set by a program is shown" \
+  '[ "$(tree pane "$P1")" = "pnpm: \"dev server\"" ]' 'tree pane "$P1"'
+
+check "host name left in the title of a new pane is not shown" \
+  '[ "$(tree window w:1)" = "\$" ]' 'tree window w:1'
+
+W1=$(tmux display-message -p -t w:1.0 '#{pane_id}')
+tmux set-option -p -t "$W1" @command "claude"
+tmux set-option -p -t "$W1" @claude busy
+tmux select-pane -t "$W1" -T "fix the build"
+check "window with one pane shows the claude mark and the pane title" \
+  '[ "$(tree window w:1)" = "claude...: \"fix the build\"" ]' 'tree window w:1'
 
 tmux kill-server
 rm -rf "$T"
