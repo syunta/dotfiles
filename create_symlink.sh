@@ -19,6 +19,12 @@ ln -s "$repo/.ghci" ~/.ghci
 rm ~/.ghci
 ln -s "$repo/.gnupg" ~/.gnupg
 
+mkdir -p ~/.local/bin
+ln -sf "$repo/bin/tmux-snapshot" ~/.local/bin/tmux-snapshot
+ln -sf "$repo/bin/tmux-restore" ~/.local/bin/tmux-restore
+mkdir -p ~/.config/zsh
+ln -sf "$repo/zsh/tmux-pane-command.zsh" ~/.config/zsh/tmux-pane-command.zsh
+
 ln -s $(which gsed) /usr/local/bin/sed
 
 if [ ! -d ~/.config/nvim ]; then

@@ -1,5 +1,34 @@
 # dotfiles
 
+## tmux / Claude Code session の復元
+
+PC 再起動で消える tmux session・タブと、各タブで動いていた Claude Code session を復元する。
+
+- `bin/tmux-snapshot` : 保存。`.tmux.conf` の `status-right` から status 更新のたび (15秒おき) に呼ばれ、
+  変化があったときだけ `~/.local/state/tmux-snapshot/snapshot-*.json` に書き出す
+  (直近30世代 + 前回の tmux サーバーの最後の状態を保持)。
+- `bin/tmux-restore` : 復元。再起動後に手で実行する。先に `tmux new` してしまった後でも実行できる。
+- `zsh/tmux-pane-command.zsh` : 各ペインで実行中のコマンド (`pnpm dev` など) を tmux のペインオプション
+  `@command` に記録する zsh フック。`.zshrc` から読み込む。コマンドが終了すると記録は消えるので、
+  復元されるのは保存時点でまだ動いていたコマンドだけ。
+- `test/tmux-restore-test.sh` : 上記のテスト。使い捨ての tmux サーバーで動くので実環境には触らない。
+
+```sh
+tmux-restore        # 今の tmux サーバーが起動する前の最後の snapshot (= 再起動前の状態) から復元
+                    # 同名 session が既にあればその session には触らない
+tmux-restore -t     # 実行中だったコマンドを実行せず、プロンプトに入力するだけにする
+tmux-restore -n     # 何が復元されるかだけ表示
+tmux-restore -l     # snapshot 一覧
+tmux-restore FILE   # 指定した snapshot から復元
+tmux attach
+```
+
+実行中だったコマンドは各タブで自動的に再実行される (`-t` を付けると入力だけで止まる)。
+複数行のコマンドは復元しない。
+
+各タブの Claude Code は `claude --resume <session id>` で再開される。
+session id は Claude Code が書き出す `~/.claude/sessions/<pid>.json` (非公開の内部形式) から取得している。
+
 ## tmux のウィンドウ一覧
 
 ステータスバーのウィンドウ一覧に、各ウィンドウの選択中のペインが何をしているかを表示する

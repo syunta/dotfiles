@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Recreate the tmux sessions saved by tmux-snapshot and resume Claude Code in them.
+
+usage: tmux-restore [-n] [-t] [-l] [SNAPSHOT]
+
+  (no args)   restore the last snapshot saved before the running tmux server
+              started (the latest one when tmux is not running); commands
+              that were running in each pane are run again
+  -n          dry run: show what would be restored
+  -t          only type those commands at the prompt, without running them
+              (Claude Code is always resumed)
+  -l          list saved snapshots
+  SNAPSHOT    path of a specific snapshot file to restore
+
+Sessions whose name already exists are left untouched, so this is safe to
+run again.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "tmux-snapshot"
+CLAUDE_PROJECTS = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+SESSION_ID = re.compile(r"^[0-9a-fA-F-]{8,64}$")
+
+
+def tmux(*args):
+    result = subprocess.run(("tmux",) + args, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"tmux {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def session_exists(name):
+    return subprocess.run(("tmux", "has-session", "-t", f"={name}"), capture_output=True).returncode == 0
+
+
+def directory(path):
+    return path if path and os.path.isdir(path) else str(Path.home())
+
+
+def claude_command(session_id):
+    """Command line that brings a pane's Claude Code session back."""
+    if not SESSION_ID.match(session_id):
+        return None
+    # A session that never got a message has no transcript and cannot be resumed.
+    if any(CLAUDE_PROJECTS.glob(f"*/{session_id}.jsonl")):
+        return f"claude --resume {session_id}"
+    return "claude"
+
+
+def typed_command(pane):
+    """The command that was running in a pane, if it can be typed back safely."""
+    command = pane.get("command")
+    # A newline would execute it and a tab would trigger completion.
+    if not command or any(ord(c) < 32 or ord(c) == 127 for c in command):
+        return None
+    return command
+
+
+def type_into(pane_id, text, enter):
+    # tmux reads an argument ending in ";" as a command separator unless escaped
+    if text.endswith(";"):
+        text = text[:-1] + "\\;"
+    tmux("send-keys", "-t", pane_id, "-l", "--", text)
+    if enter:
+        tmux("send-keys", "-t", pane_id, "Enter")
+
+
+def snapshots():
+    return sorted(STATE_DIR.glob("snapshot-*.json"))
+
+
+def default_snapshot():
+    """The state to bring back: the last snapshot saved before the running
+    tmux server started. Snapshots saved since then describe the server we
+    are restoring into, e.g. a tmux started by hand right after a reboot."""
+    files = snapshots()
+    result = subprocess.run(("tmux", "display-message", "-p", "#{start_time}"), capture_output=True, text=True)
+    start = result.stdout.strip()
+    if start.isdigit():
+        files = [f for f in files if f.stat().st_mtime < int(start)]
+    return files[-1] if files else None
+
+
+def describe(snapshot):
+    lines = []
+    for session in snapshot["sessions"]:
+        panes = [p for w in session["windows"] for p in w["panes"]]
+        claudes = sum(1 for p in panes if p.get("claude"))
+        commands = sum(1 for p in panes if not p.get("claude") and typed_command(p))
+        lines.append(f"{session['name']:<12}: {len(session['windows'])} tabs (claude {claudes}, commands {commands})")
+    return lines
+
+
+def restore_window(session, window, first, run_commands):
+    panes = window["panes"]
+    name_args = () if window.get("auto_rename", True) else ("-n", window["name"])
+    cwd = directory(panes[0]["cwd"])
+    out_format = ("-P", "-F", "#{window_id} #{pane_id}")
+    if first:
+        size = shutil.get_terminal_size((200, 50))
+        window_id, pane_id = tmux(
+            "new-session", "-d", "-s", session, "-x", str(size.columns), "-y", str(size.lines),
+            "-c", cwd, *name_args, *out_format,
+        ).split()
+        if tmux("display-message", "-p", "-t", window_id, "#{window_index}") != str(window["index"]):
+            tmux("move-window", "-d", "-s", window_id, "-t", f"={session}:{window['index']}")
+    else:
+        window_id, pane_id = tmux(
+            "new-window", "-d", "-t", f"={session}:{window['index']}", "-c", cwd, *name_args, *out_format,
+        ).split()
+
+    pane_ids = [pane_id]
+    for pane in panes[1:]:
+        # Split the newest pane so pane order matches the saved order, and
+        # re-tile each time so there is always room for the next split.
+        pane_ids.append(
+            tmux("split-window", "-d", "-t", pane_ids[-1], "-c", directory(pane["cwd"]), "-P", "-F", "#{pane_id}")
+        )
+        tmux("select-layout", "-t", window_id, "tiled")
+    if len(panes) > 1:
+        try:
+            tmux("select-layout", "-t", window_id, window["layout"])
+        except RuntimeError:
+            pass  # keep the tiled layout
+
+    resumed = typed = 0
+    for pane, pid in zip(panes, pane_ids):
+        if pane.get("active"):
+            tmux("select-pane", "-t", pid)
+        claude = claude_command(pane["claude"]) if pane.get("claude") else None
+        if claude:
+            type_into(pid, claude, enter=True)
+            resumed += 1
+        elif typed_command(pane):
+            type_into(pid, typed_command(pane), enter=run_commands)
+            typed += 1
+    return window_id, resumed, typed
+
+
+def restore_session(session, run_commands):
+    name = session["name"]
+    active = None
+    resumed = typed = 0
+    for i, window in enumerate(session["windows"]):
+        window_id, r, t = restore_window(name, window, first=(i == 0), run_commands=run_commands)
+        resumed += r
+        typed += t
+        if window.get("active"):
+            active = window_id
+    if active:
+        tmux("select-window", "-t", active)
+    return resumed, typed
+
+
+def main(argv):
+    dry_run = "-n" in argv
+    run_commands = "-t" not in argv
+    paths = [a for a in argv if not a.startswith("-")]
+    if "-h" in argv or "--help" in argv or len(paths) > 1:
+        print(__doc__.strip())
+        return 0
+    default = default_snapshot()
+    if "-l" in argv:
+        for path in snapshots():
+            snapshot = json.loads(path.read_text())
+            mark = "*" if path == default else " "
+            print(f"{mark} {path}  [{'; '.join(' '.join(l.split()) for l in describe(snapshot))}]")
+        print("* = restored by default (last snapshot before the running tmux server started)")
+        return 0
+
+    if paths:
+        path = Path(paths[0])
+    elif default:
+        path = default
+    else:
+        print(f"tmux-restore: no snapshot from before the running tmux server in {STATE_DIR}", file=sys.stderr)
+        return 1
+    snapshot = json.loads(path.read_text())
+    print(f"snapshot: {path} (saved {snapshot.get('saved_at', '?')})")
+
+    for session, line in zip(snapshot["sessions"], describe(snapshot)):
+        if session_exists(session["name"]):
+            print(f"{line}  -> skipped, session already exists")
+        elif dry_run:
+            print(f"{line}  -> would restore")
+        else:
+            resumed, typed = restore_session(session, run_commands)
+            how = "started" if run_commands else "typed, press Enter in each tab to run"
+            print(f"{line}  -> restored, {resumed} claude started" + (f", {typed} commands {how}" if typed else ""))
+    if not dry_run and not os.environ.get("TMUX"):
+        print("attach with: tmux attach")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except RuntimeError as e:
+        print(f"tmux-restore: {e}", file=sys.stderr)
+        sys.exit(1)

@@ -31,6 +31,9 @@ PROMPT='
 [%{$fg[green]%}%n%{$reset_color%}] %{$fg[yellow]%}%~%{$reset_color%} $(git_super_status)
 \$ '
 
+# tmux: remember the command running in each pane (typed back by tmux-restore)
+[ -r ~/.config/zsh/tmux-pane-command.zsh ] && source ~/.config/zsh/tmux-pane-command.zsh
+
 # completions
 if [ ! -e ~/.zsh/completion ]; then
   # https://docs.docker.com/compose/completion/
