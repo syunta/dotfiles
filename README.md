@@ -72,6 +72,16 @@ hooks の登録は `~/.claude/settings.json` (dotfiles の管理外) に手で�
 | `idle` | `Stop`、`StopFailure`、`Interrupt`、`SessionStart` (`startup\|resume\|clear`) |
 | `clear` | `SessionEnd` |
 
+同じスクリプトが macOS の通知も出す (`osascript`)。
+
+- `claude?` になったとき : 「Claude Code: 回答待ち」
+- `claude...` が終わったとき : 「Claude Code: 完了」
+- サブタイトルはセッション名とウィンドウ番号、本文はペインのタイトル (なければディレクトリ名)
+- そのペインを見ているあいだは出さない。「見ている」は、ウィンドウの選択中のペインで、かつターミナルにフォーカスがあること。
+  フォーカスは `.tmux.conf` の `focus-events on` で tmux に伝わる。
+- 通知は「スクリプトエディタ」の名前で出る。出ないときは、システム設定の「通知」でスクリプトエディタを許可する。
+  履歴には入るのにバナーが出ないときは、集中モードが止めている。そのモードの「通知を許可」のアプリにスクリプトエディタを足す。
+
 ```json
 {
   "hooks": {

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests for the window lists in .tmux.conf (the status line and the prefix + w
-# tree) and the Claude Code hook that feeds them (claude/hooks/tmux-claude-state.sh).
+# tree) and the Claude Code hook that feeds them and sends the notifications
+# (claude/hooks/tmux-claude-state.sh).
 # Runs against a throwaway tmux server (own socket); the real tmux sessions
 # are not touched.   usage: sh test/tmux-window-status-test.sh
 set -u
@@ -32,9 +33,25 @@ tmux set-option -p -t "$P0" @command "claude --resume abc"
 check "running command is shown by its first word" '[ "$(label)" = "0:claude*" ]'
 
 echo "== Claude Code state (@claude, set by claude/hooks/tmux-claude-state.sh)"
-# The hook as Claude Code runs it in the pane: $TMUX_PANE set, hook input on stdin
-state() { echo '{}' | TMUX_PANE="$P0" sh "$HOOK" "$1"; }
+# The hook as Claude Code runs it in the pane: $TMUX_PANE set, hook input on stdin.
+# osascript is replaced by a script that writes the notification to a file as
+# "title|subtitle|body", so the tests send no real notification.
+mkdir "$T/bin"
+cat > "$T/bin/osascript" <<EOF
+#!/bin/sh
+shift 6
+IFS='|'
+echo "\$*" > "$T/notified"
+EOF
+chmod +x "$T/bin/osascript"
+state() { echo '{}' | PATH="$T/bin:$PATH" TMUX_PANE="$P0" sh "$HOOK" "$1"; }
 claude_option() { tmux show-options -p -v -t "$P0" @claude 2>/dev/null; }
+# The notification sent since the last call, or nothing (the hook sends it in
+# the background, so wait up to a second for it)
+notification() {
+  n=0; until [ -s "$T/notified" ]; do n=$((n+1)); [ $n -ge 10 ] && return 0; sleep 0.1; done
+  cat "$T/notified"; rm -f "$T/notified"
+}
 
 state busy
 check "working claude is marked with ..." '[ "$(label)" = "0:claude...*" ]'
@@ -58,6 +75,36 @@ check "end of the session removes the state" '[ -z "$(claude_option)" ]'
 check "hook prints nothing and succeeds" '[ -z "$(state busy 2>&1)" ] && state idle'
 check "hook does nothing outside tmux" \
   '[ -z "$(echo "{}" | env -u TMUX_PANE sh "$HOOK" busy 2>&1)" ] && [ "$(claude_option)" = idle ]'
+
+echo "== notifications (no client is attached here, so nobody is looking at the pane)"
+state clear
+notification > /dev/null   # drop what the checks above sent
+
+state idle
+N=$(notification)
+check "start of a session does not notify" '[ -z "$N" ]' 'echo "$N"'
+
+state busy
+state idle
+N=$(notification)
+check "end of the work notifies, with the session, the window and the directory" \
+  '[ "$N" = "Claude Code: 完了|w:0|$(basename "$(pwd -P)")" ]' 'echo "$N"'
+
+tmux select-pane -t "$P0" -T "fix the build"
+state busy
+state ask
+N=$(notification)
+check "question notifies, with the pane title" \
+  '[ "$N" = "Claude Code: 回答待ち|w:0|fix the build" ]' 'echo "$N"'
+
+state ask
+N=$(notification)
+check "same question reported by another hook does not notify again" '[ -z "$N" ]' 'echo "$N"'
+
+state idle
+N=$(notification)
+check "question interrupted at the prompt does not notify" '[ -z "$N" ]' 'echo "$N"'
+tmux select-pane -t "$P0" -T ""
 
 state clear
 tmux set-option -p -t "$P0" @command "claude --resume abc"
