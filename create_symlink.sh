@@ -24,6 +24,8 @@ ln -sf "$repo/bin/tmux-snapshot" ~/.local/bin/tmux-snapshot
 ln -sf "$repo/bin/tmux-restore" ~/.local/bin/tmux-restore
 mkdir -p ~/.config/zsh
 ln -sf "$repo/zsh/tmux-pane-command.zsh" ~/.config/zsh/tmux-pane-command.zsh
+mkdir -p ~/.claude/hooks
+ln -sf "$repo/claude/hooks/tmux-claude-state.sh" ~/.claude/hooks/tmux-claude-state.sh
 
 ln -s $(which gsed) /usr/local/bin/sed
 

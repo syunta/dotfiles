@@ -1,9 +1,11 @@
 #!/bin/sh
-# Tests for the window list format in .tmux.conf (window-status-format).
+# Tests for the window list format in .tmux.conf (window-status-format) and
+# the Claude Code hook that feeds it (claude/hooks/tmux-claude-state.sh).
 # Runs against a throwaway tmux server (own socket); the real tmux sessions
 # are not touched.   usage: sh test/tmux-window-status-test.sh
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+HOOK=$REPO/claude/hooks/tmux-claude-state.sh
 # /tmp, not $TMPDIR: the tmux socket path must stay under ~100 characters
 T=$(mktemp -d /tmp/tmxw.XXXXXX)
 unset TMUX TMUX_PANE
@@ -27,6 +29,37 @@ check "pane at the prompt is shown as \$" '[ "$(label)" = "0:\$*" ]'
 
 tmux set-option -p -t "$P0" @command "claude --resume abc"
 check "running command is shown by its first word" '[ "$(label)" = "0:claude*" ]'
+
+echo "== Claude Code state (@claude, set by claude/hooks/tmux-claude-state.sh)"
+# The hook as Claude Code runs it in the pane: $TMUX_PANE set, hook input on stdin
+state() { echo '{}' | TMUX_PANE="$P0" sh "$HOOK" "$1"; }
+claude_option() { tmux show-options -p -v -t "$P0" @claude 2>/dev/null; }
+
+state busy
+check "working claude is marked with ..." '[ "$(label)" = "0:claude...*" ]'
+
+state ask
+check "claude waiting for an answer is marked with ?" '[ "$(label)" = "0:claude?*" ]'
+
+state idle
+check "claude waiting for a prompt has no mark" '[ "$(label)" = "0:claude*" ]'
+
+state busy
+tmux set-option -p -t "$P0" @command "pnpm dev"
+check "state left behind by a dead claude does not mark another command" '[ "$(label)" = "0:pnpm*" ]'
+
+tmux set-option -p -u -t "$P0" @command
+check "nor the prompt" '[ "$(label)" = "0:\$*" ]'
+
+state clear
+check "end of the session removes the state" '[ -z "$(claude_option)" ]'
+
+check "hook prints nothing and succeeds" '[ -z "$(state busy 2>&1)" ] && state idle'
+check "hook does nothing outside tmux" \
+  '[ -z "$(echo "{}" | env -u TMUX_PANE sh "$HOOK" busy 2>&1)" ] && [ "$(claude_option)" = idle ]'
+
+state clear
+tmux set-option -p -t "$P0" @command "claude --resume abc"
 
 echo "== several panes: only the active one is shown"
 P1=$(tmux split-window -t "$P0" -P -F '#{pane_id}' "zsh -f")

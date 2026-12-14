@@ -43,4 +43,36 @@ session id は Claude Code が書き出す `~/.claude/sessions/<pid>.json` (非�
   `@command` に記録されないコマンド (複数行のコマンドなど) は、前面のプロセス名を表示する。
 - プロンプトで待機中 : `$`
 - 手で名前を付けたウィンドウ : 名前を先頭に残す (`3:api:...`)
+- Claude Code : 状態を印で示す。`claude...` は作業中、`claude?` は許可や質問への回答待ち、
+  印のない `claude` は次の入力待ち。
+  状態は Claude Code の hooks が `claude/hooks/tmux-claude-state.sh` を呼び、ペインオプション `@claude` に書く。
 - `test/tmux-window-status-test.sh` : 上記のテスト。使い捨ての tmux サーバーで動くので実環境には触らない。
+
+### Claude Code の hooks
+
+`claude/hooks/tmux-claude-state.sh` は `~/.claude/hooks/` にリンクする。
+hooks の登録は `~/.claude/settings.json` (dotfiles の管理外) に手で書く。
+イベントごとに `sh ~/.claude/hooks/tmux-claude-state.sh <状態>` を呼ぶ。
+
+| 状態 | イベント (かっこ内は matcher) |
+|---|---|
+| `busy` | `UserPromptSubmit`、`PostToolBatch`、`PermissionDenied` |
+| `ask` | `PermissionRequest`、`Notification` (`permission_prompt\|elicitation_dialog\|elicitation_url_dialog`)、`PreToolUse` (`AskUserQuestion\|ExitPlanMode`) |
+| `idle` | `Stop`、`StopFailure`、`Interrupt`、`SessionStart` (`startup\|resume\|clear`) |
+| `clear` | `SessionEnd` |
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "sh ~/.claude/hooks/tmux-claude-state.sh idle", "timeout": 5 }] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion|ExitPlanMode",
+        "hooks": [{ "type": "command", "command": "sh ~/.claude/hooks/tmux-claude-state.sh ask", "timeout": 5 }]
+      }
+    ]
+  }
+}
+```
