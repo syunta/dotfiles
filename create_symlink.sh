@@ -24,6 +24,7 @@ ln -sf "$repo/bin/tmux-snapshot" ~/.local/bin/tmux-snapshot
 ln -sf "$repo/bin/tmux-restore" ~/.local/bin/tmux-restore
 mkdir -p ~/.config/zsh
 ln -sf "$repo/zsh/tmux-pane-command.zsh" ~/.config/zsh/tmux-pane-command.zsh
+ln -sf "$repo/zsh/git-prompt.zsh" ~/.config/zsh/git-prompt.zsh
 mkdir -p ~/.claude/hooks
 ln -sf "$repo/claude/hooks/tmux-claude-state.sh" ~/.claude/hooks/tmux-claude-state.sh
 
