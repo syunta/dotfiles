@@ -1,25 +1,18 @@
-# brew tap Homebrew/bundle
+# What mise cannot provide, and what is run from outside a shell (by git, by
+# tmux, by a click on a notification), which needs a path that does not change.
+# The languages and the other tools are in mise/config.toml.
 
 brew 'zsh'
 brew 'git'
-brew 'neovim'
-brew 'rbenv'
-brew 'pyenv'
-brew 'clojure/tools/clojure'
 brew 'zlib'
 brew 'gauche'
-brew 'go'
-brew 'npm'
 brew 'nkf'
 brew 'redis'
 brew 'tmux'
 brew 'jq'
-brew 'fzf'
 brew 'terminal-notifier'
-brew 'git-secrets'
-brew 'awscli'
-brew 'hub'
+brew 'gh'
+brew 'betterleaks'
 brew 'gnupg'
 brew 'pinentry-mac'
 brew 'gnu-sed'
-brew 'mkcert'

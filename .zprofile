@@ -17,18 +17,13 @@ export PATH=$PATH:$GOPATH/bin
 # Set PATH, MANPATH, etc., for Homebrew.
 eval "$(/opt/homebrew/bin/brew shellenv)"
 
-# ruby
-eval "$(rbenv init -)"
+# mise: the languages and tools of mise/config.toml, in front of those of
+# Homebrew. By shims here, which also work in a shell that shows no prompt;
+# .zshrc switches an interactive shell to the real paths.
+eval "$("$HOME/.local/bin/mise" activate zsh --shims)"
 
-# python
-eval "$(pyenv init -)"
-
-# rust
-export PATH="$HOME/.cargo/bin:$PATH"
-
-# haskell
+# commands of this user (mise, tmux-snapshot, tmux-restore)
 export PATH=$PATH:$HOME/.local/bin
-export PATH=$PATH:$HOME/.cabal/bin
 
 # clojure
 export PATH=$PATH:~/.local/share/nvim/plugged/vim-iced/bin

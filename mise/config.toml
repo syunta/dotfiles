@@ -1,0 +1,21 @@
+# The tools of this machine, in every directory (~/.config/mise/config.toml is
+# a link to this file). A project sets its own versions in its mise.toml.
+# Here: the languages, and the commands that are only run from a shell. What
+# is run from outside one stays in the Brewfile (see README.md).
+[tools]
+node = "latest"
+pnpm = "latest"
+python = "3.15"
+go = "latest"
+java = "corretto-25"
+clojure = "latest"
+babashka = "latest"
+clj-kondo = "latest"
+cljstyle = "latest"
+fzf = "latest"
+neovim = "latest"
+awscli = "latest"
+mkcert = "latest"
+# for the TypeScript language server plugin of Claude Code
+"npm:@vtsls/language-server" = "latest"
+"npm:typescript" = "latest"

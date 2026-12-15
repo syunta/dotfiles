@@ -1,5 +1,30 @@
 # dotfiles
 
+## セットアップ
+
+```sh
+curl https://mise.run | sh     # mise を ~/.local/bin/mise に入れる (Homebrew は先に入れておく)
+git clone git@github.com:syunta/dotfiles.git && cd dotfiles
+mise trust && mise run setup
+```
+
+`mise run setup` (`mise.toml`) は次の 3 つを順に実行する。何度実行してもよい。
+
+1. `brew bundle --no-upgrade` : `Brewfile` のパッケージを入れる
+2. `sh create_symlink.sh` : このリポジトリのファイルをホームディレクトリにリンクする
+3. `mise install` : `mise/config.toml` (`~/.config/mise/config.toml` のリンク先) の言語とツールを入れる
+
+どちらに置くか :
+
+- mise (`mise/config.toml`) : 言語と、シェルからしか使わないコマンド。
+  ここに書くのはこのマシン全体の版で、プロジェクトごとの版は各リポジトリの `mise.toml` が決める。
+- Homebrew (`Brewfile`) : mise に無いものと、シェルの外から呼ばれるもの
+  (git が呼ぶ `gh` と `betterleaks`、tmux や通知のクリックが呼ぶ `tmux`・`jq`・`terminal-notifier`)。
+  mise の置き場所は版ごとに変わり、シェルを通さないと PATH に入らないので、変わらないパスが要るものは移さない。
+
+`.zprofile` は mise の shims を PATH の先頭に入れる (プロンプトを出さないシェルでも効く)。
+`.zshrc` は対話シェルを `mise activate` に切り替える。
+
 ## tmux / Claude Code session の復元
 
 PC 再起動で消える tmux session・タブと、各タブで動いていた Claude Code session を復元する。

@@ -1,0 +1,10 @@
+# mise run setup: set this machine up from this repository. Safe to run again.
+# The tools themselves are in mise/config.toml, which becomes the global
+# configuration of mise.
+[tasks.setup]
+description = "Install the Homebrew packages, link the files into the home directory, install the mise tools"
+run = [
+  "brew bundle --no-upgrade",
+  "sh create_symlink.sh",
+  "mise install",
+]

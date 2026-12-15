@@ -1,3 +1,7 @@
+# mise: the languages and tools of mise/config.toml and of the project in the
+# current directory. First, so that the rest of this file finds them (fzf).
+eval "$("$HOME/.local/bin/mise" activate zsh)"
+
 # vim
 alias vi='nvim'
 
@@ -70,6 +74,3 @@ alias grep='grep --color=auto'
 # Enable <ctrl+s> reverse-i-search
 stty stop undef
 stty start undef
-
-# mise (node, pnpm, etc.)
-eval "$("$HOME/.local/bin/mise" activate zsh)"

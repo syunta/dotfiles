@@ -1,37 +1,38 @@
 #!/bin/sh
+# Link the files of this repository into the home directory. Safe to run again.
+#   usage: sh create_symlink.sh
+# "mise run setup" runs it, between the Homebrew packages and the mise tools.
+repo=$(cd "$(dirname "$0")" && pwd)
 
-repo=$1
+# link FILE PATH: make PATH a link to FILE of this repository. A file or a link
+# that is there is replaced; a directory that is no link is left alone.
+link() {
+  if [ -d "$2" ] && [ ! -L "$2" ]; then
+    echo "skipped $2: a directory is there" >&2
+    return
+  fi
+  mkdir -p "$(dirname "$2")"
+  ln -sfn "$repo/$1" "$2"
+}
 
-rm ~/.gitconfig
-ln -s "$repo/.gitconfig" ~/.gitconfig
-rm ~/.gitignore_global
-ln -s "$repo/.gitignore_global" ~/.gitignore_global
-rm ~/.tmux.conf
-ln -s "$repo/.tmux.conf" ~/.tmux.conf
-rm ~/.vimrc
-ln -s "$repo/.vimrc" ~/.vimrc
-rm ~/.zprofile
-ln -s "$repo/.zprofile" ~/.zprofile
-rm ~/.zshrc
-ln -s "$repo/.zshrc" ~/.zshrc
-rm ~/.ghci
-ln -s "$repo/.ghci" ~/.ghci
-rm ~/.ghci
-ln -s "$repo/.gnupg" ~/.gnupg
+link .gitconfig ~/.gitconfig
+link .gitignore_global ~/.gitignore_global
+link .tmux.conf ~/.tmux.conf
+link .vimrc ~/.vimrc
+link .zprofile ~/.zprofile
+link .zshrc ~/.zshrc
+link .ghci ~/.ghci
+link .gnupg ~/.gnupg
+link init.vim ~/.config/nvim/init.vim
+link mise/config.toml ~/.config/mise/config.toml
+link bin/tmux-snapshot ~/.local/bin/tmux-snapshot
+link bin/tmux-restore ~/.local/bin/tmux-restore
+link zsh/tmux-pane-command.zsh ~/.config/zsh/tmux-pane-command.zsh
+link zsh/git-prompt.zsh ~/.config/zsh/git-prompt.zsh
+link claude/hooks/tmux-claude-state.sh ~/.claude/hooks/tmux-claude-state.sh
 
-mkdir -p ~/.local/bin
-ln -sf "$repo/bin/tmux-snapshot" ~/.local/bin/tmux-snapshot
-ln -sf "$repo/bin/tmux-restore" ~/.local/bin/tmux-restore
-mkdir -p ~/.config/zsh
-ln -sf "$repo/zsh/tmux-pane-command.zsh" ~/.config/zsh/tmux-pane-command.zsh
-ln -sf "$repo/zsh/git-prompt.zsh" ~/.config/zsh/git-prompt.zsh
-mkdir -p ~/.claude/hooks
-ln -sf "$repo/claude/hooks/tmux-claude-state.sh" ~/.claude/hooks/tmux-claude-state.sh
-
-ln -s $(which gsed) /usr/local/bin/sed
-
-if [ ! -d ~/.config/nvim ]; then
-  mkdir -p ~/.config/nvim
+# GNU sed as "sed" (gnu-sed of the Brewfile). /usr/local/bin may need sudo.
+if [ ! -e /usr/local/bin/sed ] && command -v gsed > /dev/null; then
+  ln -s "$(command -v gsed)" /usr/local/bin/sed ||
+    echo "not linked: /usr/local/bin/sed (run this script again with sudo)" >&2
 fi
-rm ~/.config/nvim/init.vim
-ln -s "$repo/init.vim" ~/.config/nvim/init.vim
