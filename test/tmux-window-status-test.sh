@@ -148,6 +148,23 @@ check "terminal-notifier gets the texts, the command of the click and the termin
     -activate com.example.term)" ]' 'echo "$N"'
 check "command of the click succeeds when no client is attached" \
   'env -i PATH=/usr/bin:/bin /bin/sh -c "$JUMP"'
+
+state busy
+N=$(notification)
+check "next prompt removes the notification" \
+  '[ "$N" = "$(printf "%s\n" -remove "claude-code-$P0")" ]' 'echo "$N"'
+state idle
+notification > /dev/null
+state ask
+notification > /dev/null
+state ask
+state idle
+N=$(notification)
+check "so does a question interrupted at the prompt, once" \
+  '[ "$N" = "$(printf "%s\n" -remove "claude-code-$P0")" ]' 'echo "$N"'
+state busy
+N=$(notification)
+check "nothing is removed when there is no notification" '[ -z "$N" ]' 'echo "$N"'
 HOOK_PATH=${HOOK_PATH#*:}
 tmux select-pane -t "$P0" -T ""
 

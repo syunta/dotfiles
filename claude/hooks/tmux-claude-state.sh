@@ -88,11 +88,12 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 #   subtitle  the topic of the session
 #   body      the detail, or else the directory
 # Sent with terminal-notifier when it is installed: a click on the notification
-# then brings the terminal to the front and shows this pane ("jump" above), and
-# a new notification replaces the one before it about the same pane. Else sent
-# with osascript, and a click does nothing useful.
+# then brings the terminal to the front and shows this pane ("jump" above), a
+# new notification replaces the one before it about the same pane, and the
+# notification is removed when it is out of date (unnotify). Else sent with
+# osascript, and a click does nothing useful.
 notify() {
-  watched && return 0
+  if watched; then unnotify; return 0; fi
   title="Claude Code: $1 · $(get '#{session_name}:#{window_index}')"
   subtitle=$(topic)
   body=$(detail)
@@ -108,6 +109,7 @@ notify() {
     [ -n "$subtitle" ] && set -- "$@" -subtitle "\\$subtitle"
     [ -n "${__CFBundleIdentifier:-}" ] && set -- "$@" -activate "$__CFBundleIdentifier"
     terminal-notifier "$@" </dev/null &
+    tmux set-option -p -t "$TMUX_PANE" @claude_notified 1
   elif command -v osascript; then
     # The texts go to osascript as arguments, never into the script source ("-"
     # keeps a text that starts with a hyphen from being read as an option).
@@ -119,6 +121,14 @@ notify() {
   fi
 }
 
+# Remove the notification about this pane, if terminal-notifier sent one (the
+# pane option @claude_notified remembers it): the user has seen it by now.
+unnotify() {
+  [ -n "$(get '#{@claude_notified}')" ] || return 0
+  tmux set-option -p -u -t "$TMUX_PANE" @claude_notified
+  terminal-notifier -remove "claude-code-$TMUX_PANE" </dev/null &
+}
+
 old=$(get '#{@claude}')
 case ${1:-} in
   busy|ask|idle) tmux set-option -p -t "$TMUX_PANE" @claude "$1" ;;
@@ -126,9 +136,12 @@ case ${1:-} in
 esac
 # Only when the state changes: several hooks report the same "ask", and "idle"
 # is also reported when a session starts or is interrupted at the prompt.
+# Any other change of the state means the user answered, sent a prompt or left,
+# so the notification is out of date.
 case $old:${1:-} in
-  ask:ask) ;;
+  ask:ask|busy:busy|idle:idle) ;;
   *:ask) kind=$(ask_kind); notify "${kind:-回答待ち}" ;;
   busy:idle) notify "完了" ;;
+  *) unnotify ;;
 esac
 exit 0
