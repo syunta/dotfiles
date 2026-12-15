@@ -1,0 +1,4 @@
+# ~/.gnupg is a link to .gnupg here (create_symlink.sh), so GnuPG keeps its
+# keys and state in this directory. Only the configuration is tracked.
+.gnupg/*
+!.gnupg/gpg-agent.conf
