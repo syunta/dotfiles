@@ -22,7 +22,6 @@ link .vimrc ~/.vimrc
 link .zprofile ~/.zprofile
 link .zshrc ~/.zshrc
 link .ghci ~/.ghci
-link .gnupg ~/.gnupg
 link init.vim ~/.config/nvim/init.vim
 link mise/config.toml ~/.config/mise/config.toml
 link bin/tmux-snapshot ~/.local/bin/tmux-snapshot
@@ -30,6 +29,15 @@ link bin/tmux-restore ~/.local/bin/tmux-restore
 link zsh/tmux-pane-command.zsh ~/.config/zsh/tmux-pane-command.zsh
 link zsh/git-prompt.zsh ~/.config/zsh/git-prompt.zsh
 link claude/hooks/tmux-claude-state.sh ~/.claude/hooks/tmux-claude-state.sh
+
+# GnuPG: only its configuration is linked. The keys and the state stay in
+# ~/.gnupg, a directory of its own, out of this repository.
+if [ -L ~/.gnupg ]; then
+  echo "skipped ~/.gnupg: it is a link; make it a directory that holds what the link points to" >&2
+else
+  mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+  link .gnupg/gpg-agent.conf ~/.gnupg/gpg-agent.conf
+fi
 
 # GNU sed as "sed" (gnu-sed of the Brewfile). /usr/local/bin may need sudo.
 if [ ! -e /usr/local/bin/sed ] && command -v gsed > /dev/null; then

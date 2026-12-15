@@ -1,4 +1,5 @@
-# ~/.gnupg is a link to .gnupg here (create_symlink.sh), so GnuPG keeps its
-# keys and state in this directory. Only the configuration is tracked.
+# Only the configuration of GnuPG is here (~/.gnupg/gpg-agent.conf is a link
+# to it); the keys and the state are in ~/.gnupg. Whatever else lands in this
+# directory is not for a commit.
 .gnupg/*
 !.gnupg/gpg-agent.conf
