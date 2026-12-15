@@ -55,6 +55,7 @@ session id は Claude Code が書き出す `~/.claude/sessions/<pid>.json` (非�
 - プロンプトで待機中 : `$`
 - 手で名前を付けたウィンドウ : 名前を先頭に残す (`3:api:...`)
 - Claude Code : 状態を印で示す。`claude...` は作業中、`claude?` は許可や質問への回答待ち、
+  `claude&` はバックグラウンドの作業 (サブエージェント、コマンド、予約など) を残して止まっている、
   印のない `claude` は次の入力待ち。
   状態は Claude Code の hooks が `claude/hooks/tmux-claude-state.sh` を呼び、ペインオプション `@claude` に書く。
 - `test/tmux-window-status-test.sh` : 上記のテスト。使い捨ての tmux サーバーで動くので実環境には触らない。
@@ -72,11 +73,17 @@ hooks の登録は `~/.claude/settings.json` (dotfiles の管理外) に手で�
 | `idle` | `Stop`、`StopFailure`、`Interrupt`、`SessionStart` (`startup\|resume\|clear`) |
 | `clear` | `SessionEnd` |
 
+`idle` で呼ばれても、hook の入力にバックグラウンドのタスクか予約が残っていれば
+(`Stop` の `background_tasks` と `session_crons`)、状態は `wait` (`claude&`) になる。
+
 同じスクリプトが macOS の通知も出す。
 `terminal-notifier` (`Brewfile` にある) があればそれで出し、通知をクリックするとそのペインに移る。
 無ければ `osascript` で出し、クリックしても移らない。
 
 - `claude?` になったとき (回答待ち) と、`claude...` が終わったとき (完了) に出す
+- 止まっても、セッションを自分で再開させるもの (サブエージェント、ワークフロー、モニター、予約など) が
+  残っていれば出さない。まだ終わっておらず、することもない。
+  残りがバックグラウンドのコマンドだけなら出す。開発サーバーのように終わらないものかもしれない
 - タイトル : 「Claude Code: 完了 · work:4」のように、起きたこととセッション名・ウィンドウ番号。
   起きたことは「完了」「質問」「許可待ち」のどれか。
   macOS 上の差出人は通知を出したプログラム (terminal-notifier か、`osascript` なら「スクリプトエディタ」) になるので、ここに Claude Code と書く

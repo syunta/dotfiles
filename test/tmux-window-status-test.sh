@@ -84,6 +84,11 @@ state idle
 check "claude waiting for a prompt has no mark" '[ "$(label)" = "0:claude*" ]'
 
 state busy
+state idle '{"background_tasks":[{"type":"subagent","status":"running"}]}'
+check "claude that stopped with work going on in the background is marked with &" \
+  '[ "$(label)" = "0:claude&*" ]'
+
+state busy
 tmux set-option -p -t "$P0" @command "pnpm dev"
 check "state left behind by a dead claude does not mark another command" '[ "$(label)" = "0:pnpm*" ]'
 
@@ -138,6 +143,33 @@ check "same question reported by another hook does not notify again" '[ -z "$N" 
 state idle
 N=$(notification)
 check "question interrupted at the prompt does not notify" '[ -z "$N" ]' 'echo "$N"'
+
+echo "== the session stops while work goes on in the background"
+state busy
+state idle '{"last_assistant_message":"Waiting.","background_tasks":[{"type":"subagent","status":"running"}]}'
+N=$(notification)
+check "stop that a subagent will end does not notify" \
+  '[ -z "$N" ] && [ "$(claude_option)" = wait ]' 'echo "$N $(claude_option)"'
+
+state busy
+state idle '{"background_tasks":[],"session_crons":[{"id":"c1","recurring":false}]}'
+N=$(notification)
+check "nor one that a scheduled prompt will end" \
+  '[ -z "$N" ] && [ "$(claude_option)" = wait ]' 'echo "$N $(claude_option)"'
+
+state busy
+state idle '{"last_assistant_message":"Done.","background_tasks":[{"type":"shell","command":"pnpm dev"}]}'
+N=$(notification)
+check "stop with only commands in the background notifies: they may never end" \
+  '[ "$N" = "Claude Code: 完了 · w:0|fix the build|Done." ] && [ "$(claude_option)" = wait ]' \
+  'echo "$N $(claude_option)"'
+
+state busy
+state idle '{"last_assistant_message":"Done.","background_tasks":[],"session_crons":[]}'
+N=$(notification)
+check "stop with nothing in the background notifies and has no mark" \
+  '[ "$N" = "Claude Code: 完了 · w:0|fix the build|Done." ] && [ "$(claude_option)" = idle ]' \
+  'echo "$N $(claude_option)"'
 
 echo "== notifications with terminal-notifier"
 HOOK_PATH="$T/tn:$HOOK_PATH"

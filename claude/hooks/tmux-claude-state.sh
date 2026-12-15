@@ -6,7 +6,8 @@
 #   usage: tmux-claude-state.sh busy|ask|idle|clear
 #     busy   working on a prompt
 #     ask    waiting for an answer (permission prompt, question); notifies
-#     idle   waiting for the next prompt; notifies when the work is done
+#     idle   stopped: waiting for the next prompt, or (state "wait") for work
+#            that goes on in the background; notifies when the work is done
 #     clear  the session ended
 # Prints nothing and always exits 0, so it never affects the session.
 #
@@ -85,6 +86,20 @@ detail() {
     | gsub("[*`#]"; "") | gsub("\\s+"; " ") | ltrimstr(" ") | .[0:200]'
 }
 
+# What still goes on in the background when the session stops, from the hook
+# input (Stop lists the background tasks and the scheduled prompts):
+#   self   something that brings the session back by itself: a subagent, a
+#          workflow, a monitor, a scheduled prompt...
+#   shell  only commands, which may never end (a dev server)
+#   or nothing
+pending() {
+  printf '%s' "$input" | jq -r '
+    (.background_tasks // []) as $tasks
+    | if ($tasks | map(select(.type != "shell")) | length) + (.session_crons // [] | length) > 0 then "self"
+      elif ($tasks | length) > 0 then "shell"
+      else "" end'
+}
+
 # What kind of answer the session waits for, from the hook input
 ask_kind() {
   printf '%s' "$input" | jq -r '
@@ -135,18 +150,28 @@ notify() {
   fi
 }
 
+# The state: what was reported, but "wait" for a session that stopped while
+# something still goes on in the background
 old=$(get '#{@claude}')
-case ${1:-} in
-  busy|ask|idle) tmux set-option -p -t "$TMUX_PANE" @claude "$1" ;;
+state=${1:-} pending=
+if [ "$state" = idle ] && [ -n "$input" ]; then
+  pending=$(pending)
+  [ -n "$pending" ] && state=wait
+fi
+case $state in
+  busy|ask|idle|wait) tmux set-option -p -t "$TMUX_PANE" @claude "$state" ;;
   clear) tmux set-option -p -u -t "$TMUX_PANE" @claude ;;
 esac
 # A notification only when the state changes: several hooks report the same
 # "ask", and "idle" is also reported when a session starts or is interrupted at
 # the prompt.
-case $old:${1:-} in
-  ask:ask|busy:busy|idle:idle) ;;
+# None when the session stopped to wait for what will bring it back: the work
+# is not done, and nothing is asked of the user.
+case $old:$state in
+  ask:ask) ;;
   *:ask) kind=$(ask_kind); notify "${kind:-回答待ち}" ;;
   busy:idle) notify "完了" ;;
+  busy:wait) [ "$pending" = shell ] && notify "完了" ;;
 esac
 
 # The notification about this pane, if terminal-notifier sent one (the pane
@@ -155,7 +180,7 @@ esac
 # or answered. While they are away it stays in the notification centre for
 # them to find, whatever the session goes on to do (a background task finished
 # and the session went on, say).
-if [ -n "$(get '#{@claude_notified}')" ] && { [ "${1:-}" = clear ] || watched; }; then
+if [ -n "$(get '#{@claude_notified}')" ] && { [ "$state" = clear ] || watched; }; then
   did="${did:+$did,}unnotify"
   tmux set-option -p -u -t "$TMUX_PANE" @claude_notified
   terminal-notifier -remove "claude-code-$TMUX_PANE" </dev/null &
@@ -163,17 +188,19 @@ fi
 
 # The log line: time, pane, session and window, what called (hook event, with
 # the tool or the kind of notification, the permission mode, and for Stop the
-# number of background tasks still running; nothing for tmux), the change of
-# the state, whether the user is looking at the pane, what was done
+# kinds of the background tasks still running and the number of scheduled
+# prompts; nothing for tmux), the change of the state, whether the user is
+# looking at the pane, what was done
 if [ -w "$logfile" ]; then
   by=$(printf '%s' "$input" | jq -r '
     [ .hook_event_name // empty, (.tool_name // .notification_type // .source // empty),
       .permission_mode // empty,
-      (if .background_tasks then "bg=\(.background_tasks | length)" else empty end),
+      (if .background_tasks then "bg=\(.background_tasks | map(.type) | join("+") | if . == "" then 0 else . end)" else empty end),
+      (if (.session_crons // []) != [] then "cron=\(.session_crons | length)" else empty end),
       (if .stop_hook_active then "stop_hook_active" else empty end) ]
     | join("/")')
   printf '%s %s %s %s %s->%s %s %s\n' "$(date '+%m-%d %H:%M:%S')" "$TMUX_PANE" \
     "$(get '#{session_name}:#{window_index}')" "${by:--}" \
-    "${old:--}" "${1:--}" "$(watched && echo watched || echo away)" "${did:--}" >> "$logfile"
+    "${old:--}" "${state:--}" "$(watched && echo watched || echo away)" "${did:--}" >> "$logfile"
 fi
 exit 0
