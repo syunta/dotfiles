@@ -29,21 +29,23 @@ PROMPT='
 [ -r ~/.config/zsh/tmux-pane-command.zsh ] && source ~/.config/zsh/tmux-pane-command.zsh
 
 # completions
-if [ ! -e ~/.zsh/completion ]; then
-  # https://docs.docker.com/compose/completion/
-  mkdir -p ~/.zsh/completion
-fi
-
-## docker-compose completion
-if [ ! -e ~/.zsh/completion/_docker-compose ]; then
-  # https://docs.docker.com/compose/completion/
-  curl -L https://raw.githubusercontent.com/docker/compose/$(docker-compose version --short)/contrib/completion/zsh/_docker-compose > ~/.zsh/completion/_docker-compose
-fi
+## each directory once: a shell started from another gets its fpath
+typeset -U fpath
 fpath=(~/.zsh/completion $fpath)
+
+## docker: written by docker itself, once ("docker compose" is part of it)
+if command -v docker > /dev/null && [ ! -s ~/.zsh/completion/_docker ]; then
+  mkdir -p ~/.zsh/completion
+  docker completion zsh > ~/.zsh/completion/_docker
+fi
 
 ## tab completion
 autoload -Uz compinit
 compinit -i
+
+## docker-compose: as "docker compose"
+_docker-compose() { words=(docker compose "${words[@]:1}"); (( CURRENT++ )); _docker }
+compdef _docker-compose docker-compose
 
 # history search
 ## ctrl+r, ctrl+s: pick from the whole history with fzf, words in any order.

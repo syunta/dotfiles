@@ -16,3 +16,4 @@ brew 'betterleaks'
 brew 'gnupg'
 brew 'pinentry-mac'
 brew 'gnu-sed'
+brew 'rlwrap' # for clj (clojure of mise/config.toml)

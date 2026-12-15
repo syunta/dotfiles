@@ -17,6 +17,9 @@ export PATH=$PATH:$GOPATH/bin
 # Set PATH, MANPATH, etc., for Homebrew.
 eval "$(/opt/homebrew/bin/brew shellenv)"
 
+# GNU sed as "sed" (gnu-sed of the Brewfile)
+export PATH="/opt/homebrew/opt/gnu-sed/libexec/gnubin:$PATH"
+
 # mise: the languages and tools of mise/config.toml, in front of those of
 # Homebrew. By shims here, which also work in a shell that shows no prompt;
 # .zshrc switches an interactive shell to the real paths.

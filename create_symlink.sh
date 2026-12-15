@@ -38,9 +38,3 @@ else
   mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
   link .gnupg/gpg-agent.conf ~/.gnupg/gpg-agent.conf
 fi
-
-# GNU sed as "sed" (gnu-sed of the Brewfile). /usr/local/bin may need sudo.
-if [ ! -e /usr/local/bin/sed ] && command -v gsed > /dev/null; then
-  ln -s "$(command -v gsed)" /usr/local/bin/sed ||
-    echo "not linked: /usr/local/bin/sed (run this script again with sudo)" >&2
-fi
