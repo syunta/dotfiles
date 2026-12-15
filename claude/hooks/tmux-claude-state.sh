@@ -9,8 +9,34 @@
 #     idle   waiting for the next prompt; notifies when the work is done
 #     clear  the session ended
 # Prints nothing and always exits 0, so it never affects the session.
-[ -n "${TMUX_PANE:-}" ] || exit 0
+#
+# A click on the notification runs this script again, outside tmux:
+#   usage: tmux-claude-state.sh jump TMUX SOCKET PANE
+#     TMUX    path of the tmux command
+#     SOCKET  socket of the tmux server
+#     PANE    id of the pane to show
 exec >/dev/null 2>&1
+
+# Show the pane in the terminal that the click brought to the front: switch the
+# tmux client that has the focus (wait a moment for the terminal to report it;
+# needs "focus-events on") or else the client used last.
+if [ "${1:-}" = jump ]; then
+  [ $# -eq 4 ] || exit 0
+  tmux() { command "$tmux_bin" -S "$socket" "$@"; }
+  tmux_bin=$2 socket=$3 pane=$4 client= n=0
+  while [ -z "$client" ] && [ $n -lt 10 ]; do
+    client=$(tmux list-clients -F '#{client_flags} #{client_name}' |
+      awk '$1 ~ /(^|,)focused(,|$)/ { print $2; exit }')
+    [ -n "$client" ] || sleep 0.1
+    n=$((n + 1))
+  done
+  [ -n "$client" ] || client=$(tmux list-clients -F '#{client_activity} #{client_name}' |
+    sort -rn | awk 'NR == 1 { print $2 }')
+  [ -n "$client" ] && tmux switch-client -c "$client" -t "$pane"
+  exit 0
+fi
+
+[ -n "${TMUX_PANE:-}" ] || exit 0
 
 # The hook input (JSON on stdin), for the states that can notify
 input=
@@ -53,25 +79,44 @@ ask_kind() {
     then "質問" else "許可待ち" end'
 }
 
+# quote TEXT: the text as one word of a sh command line
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 # notify WHAT-HAPPENED
-#   title     "Claude Code" (macOS shows the notification as one of Script
-#             Editor), what happened, session and window
+#   title     "Claude Code" (macOS shows the notification as one of the program
+#             that sends it), what happened, session and window
 #   subtitle  the topic of the session
 #   body      the detail, or else the directory
-# The texts go to osascript as arguments, never into the script source ("-"
-# keeps a text that starts with a hyphen from being read as an option).
+# Sent with terminal-notifier when it is installed: a click on the notification
+# then brings the terminal to the front and shows this pane ("jump" above), and
+# a new notification replaces the one before it about the same pane. Else sent
+# with osascript, and a click does nothing useful.
 notify() {
-  command -v osascript || return 0
   watched && return 0
+  title="Claude Code: $1 · $(get '#{session_name}:#{window_index}')"
+  subtitle=$(topic)
   body=$(detail)
-  osascript -e 'on run argv' \
-    -e 'display notification (item 4 of argv) with title (item 2 of argv) subtitle (item 3 of argv)' \
-    -e 'end run' \
-    - \
-    "Claude Code: $1 · $(get '#{session_name}:#{window_index}')" \
-    "$(topic)" \
-    "${body:-$(get '#{b:pane_current_path}')}" \
-    </dev/null &
+  body=${body:-$(get '#{b:pane_current_path}')}
+  if command -v terminal-notifier; then
+    # The command of the click runs outside tmux with a short PATH, so it gets
+    # every path in full. The terminal is the application tmux was started in.
+    # "\" in front of each value: terminal-notifier drops it, and without it
+    # misreads a value that starts with a character such as "[", "'" or "-".
+    case $0 in /*) self=$0 ;; *) self=$PWD/$0 ;; esac
+    jump="sh $(quote "$self") jump $(quote "$(command -v tmux)") $(quote "$(get '#{socket_path}')") $(quote "$TMUX_PANE")"
+    set -- -title "\\$title" -message "\\$body" -group "claude-code-$TMUX_PANE" -execute "\\$jump"
+    [ -n "$subtitle" ] && set -- "$@" -subtitle "\\$subtitle"
+    [ -n "${__CFBundleIdentifier:-}" ] && set -- "$@" -activate "$__CFBundleIdentifier"
+    terminal-notifier "$@" </dev/null &
+  elif command -v osascript; then
+    # The texts go to osascript as arguments, never into the script source ("-"
+    # keeps a text that starts with a hyphen from being read as an option).
+    osascript -e 'on run argv' \
+      -e 'display notification (item 4 of argv) with title (item 2 of argv) subtitle (item 3 of argv)' \
+      -e 'end run' \
+      - "$title" "$subtitle" "$body" \
+      </dev/null &
+  fi
 }
 
 old=$(get '#{@claude}')

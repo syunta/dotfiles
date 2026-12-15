@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests for the window lists in .tmux.conf (the status line and the prefix + w
-# tree) and the Claude Code hook that feeds them and sends the notifications
+# tree) and the Claude Code hook that feeds them, sends the notifications and
+# shows the pane when a notification is clicked
 # (claude/hooks/tmux-claude-state.sh).
 # Runs against a throwaway tmux server (own socket); the real tmux sessions
 # are not touched.   usage: sh test/tmux-window-status-test.sh
@@ -34,18 +35,31 @@ check "running command is shown by its first word" '[ "$(label)" = "0:claude*" ]
 
 echo "== Claude Code state (@claude, set by claude/hooks/tmux-claude-state.sh)"
 # The hook as Claude Code runs it in the pane: $TMUX_PANE set, hook input on stdin.
-# osascript is replaced by a script that writes the notification to a file as
-# "title|subtitle|body", so the tests send no real notification.
-mkdir "$T/bin"
+# The programs that send a notification are replaced by scripts that write it
+# to a file, so the tests send no real notification:
+#   $T/bin  osascript, writes "title|subtitle|body"; and the commands the hook
+#           needs that are not in /usr/bin, so the PATH of the hook can leave
+#           out a terminal-notifier that is installed
+#   $T/tn   terminal-notifier, writes its arguments, one a line
+mkdir "$T/bin" "$T/tn"
 cat > "$T/bin/osascript" <<EOF
 #!/bin/sh
 shift 7
 IFS='|'
 echo "\$*" > "$T/notified"
 EOF
-chmod +x "$T/bin/osascript"
+cat > "$T/tn/terminal-notifier" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$@" > "$T/notified"
+EOF
+chmod +x "$T/bin/osascript" "$T/tn/terminal-notifier"
+for c in tmux jq; do ln -s "$(command -v $c)" "$T/bin/$c"; done
+HOOK_PATH="$T/bin:/usr/bin:/bin"
 # state STATE [HOOK-INPUT]
-state() { printf '%s' "${2:-"{}"}" | PATH="$T/bin:$PATH" TMUX_PANE="$P0" sh "$HOOK" "$1"; }
+state() {
+  printf '%s' "${2:-"{}"}" |
+    PATH="$HOOK_PATH" __CFBundleIdentifier=com.example.term TMUX_PANE="$P0" sh "$HOOK" "$1"
+}
 claude_option() { tmux show-options -p -v -t "$P0" @claude 2>/dev/null; }
 # The notification sent since the last call, or nothing (the hook sends it in
 # the background, so wait up to a second for it)
@@ -118,6 +132,23 @@ check "same question reported by another hook does not notify again" '[ -z "$N" 
 state idle
 N=$(notification)
 check "question interrupted at the prompt does not notify" '[ -z "$N" ]' 'echo "$N"'
+
+echo "== notifications with terminal-notifier"
+HOOK_PATH="$T/tn:$HOOK_PATH"
+tmux select-pane -t "$P0" -T "✳ [wip] fix the build"
+state busy
+state idle '{"last_assistant_message":"Done."}'
+N=$(notification)
+# The command a click runs. terminal-notifier runs it with /bin/sh -c and the
+# short PATH an application gets from macOS.
+JUMP="sh '$HOOK' jump '$T/bin/tmux' '$(tmux display-message -p -t "$P0" '#{socket_path}')' '$P0'"
+check "terminal-notifier gets the texts, the command of the click and the terminal" \
+  '[ "$N" = "$(printf "%s\n" -title "\\Claude Code: 完了 · w:0" -message "\\Done." \
+    -group "claude-code-$P0" -execute "\\$JUMP" -subtitle "\\[wip] fix the build" \
+    -activate com.example.term)" ]' 'echo "$N"'
+check "command of the click succeeds when no client is attached" \
+  'env -i PATH=/usr/bin:/bin /bin/sh -c "$JUMP"'
+HOOK_PATH=${HOOK_PATH#*:}
 tmux select-pane -t "$P0" -T ""
 
 state clear
@@ -177,6 +208,23 @@ tmux set-option -p -t "$W1" @claude busy
 tmux select-pane -t "$W1" -T "fix the build"
 check "window with one pane shows the claude mark and the pane title" \
   '[ "$(tree window w:1)" = "claude...: \"fix the build\"" ]' 'tree window w:1'
+
+echo "== click on the notification"
+# A control mode client stands in for the terminal: attached to another
+# session, as when the user works elsewhere
+tmux new-session -d -s other "zsh -f"
+(sleep 30 | tmux -C attach-session -t other > /dev/null 2>&1) &
+wait_for '[ -n "$(tmux list-clients -F "#{client_name}")" ]'
+tmux select-window -t w:1
+check "client is in another session before the click" \
+  '[ "$(tmux list-clients -F "#{client_session}")" = other ]' 'tmux list-clients -F "#{client_session}"'
+env -i PATH=/usr/bin:/bin /bin/sh "$HOOK" jump "$T/bin/tmux" \
+  "$(tmux display-message -p -t "$P1" '#{socket_path}')" "$P1"
+check "click switches the client to the session of the pane" \
+  '[ "$(tmux list-clients -F "#{client_session}")" = w ]' 'tmux list-clients -F "#{client_session}"'
+check "and selects the window and the pane" \
+  '[ "$(tmux display-message -p -t w: "#{window_index} #{pane_id}")" = "0 $P1" ]' \
+  'tmux display-message -p -t w: "#{window_index} #{pane_id}"'
 
 tmux kill-server
 rm -rf "$T"
