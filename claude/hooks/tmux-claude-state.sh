@@ -16,10 +16,10 @@
 #     SOCKET  socket of the tmux server
 #     PANE    id of the pane to show
 #
-# tmux runs it when what the user looks at may have changed (the hooks in
-# .tmux.conf), to remove the notifications about the panes now looked at:
-#   usage: tmux-claude-state.sh seen [WHY]
-#     WHY     the name of the tmux hook, for the log
+# tmux runs it when the user comes to a pane that has a notification (the hook
+# in .tmux.conf), to remove the notification:
+#   usage: tmux-claude-state.sh seen PANE
+#     PANE    id of the pane
 exec >/dev/null 2>&1
 
 # Show the pane in the terminal that the click brought to the front: switch the
@@ -41,11 +41,14 @@ if [ "${1:-}" = jump ]; then
   exit 0
 fi
 
-[ "${1:-}" = seen ] || [ -n "${TMUX_PANE:-}" ] || exit 0
-
-# The hook input (JSON on stdin)
+# The pane, and the hook input (JSON on stdin): tmux names the pane and gives
+# no input
 input=
-[ "${1:-}" = seen ] || [ -t 0 ] || input=$(cat)
+case ${1:-} in
+  seen) TMUX_PANE=${2:-} ;;
+  *) [ -t 0 ] || input=$(cat) ;;
+esac
+[ -n "${TMUX_PANE:-}" ] || exit 0
 
 # For debugging: while this file exists, every call adds a line to it (see the
 # end of the script). Create it to start, remove it to stop.
@@ -100,10 +103,10 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # Sent with terminal-notifier when it is installed: a click on the notification
 # then brings the terminal to the front and shows this pane ("jump" above), a
 # new notification replaces the one before it about the same pane, and the
-# notification is removed when the user looks at the pane (unnotify). Else sent
-# with osascript, and a click does nothing useful.
+# notification is removed when the user looks at the pane (the end of the
+# script). Else sent with osascript, and a click does nothing useful.
 notify() {
-  if watched; then did=watched; unnotify; return 0; fi
+  if watched; then return 0; fi
   did="notify($1)"
   title="Claude Code: $1 · $(get '#{session_name}:#{window_index}')"
   subtitle=$(topic)
@@ -132,29 +135,6 @@ notify() {
   fi
 }
 
-# Remove the notification about this pane, if terminal-notifier sent one (the
-# pane option @claude_notified remembers it).
-unnotify() {
-  [ -n "$(get '#{@claude_notified}')" ] || return 0
-  did="${did:+$did,}unnotify"
-  tmux set-option -p -u -t "$TMUX_PANE" @claude_notified
-  terminal-notifier -remove "claude-code-$TMUX_PANE" </dev/null &
-}
-
-# seen: the user has now seen the panes they are looking at, so the
-# notifications about those are removed. The others stay in the notification
-# centre, whatever their sessions go on to do, until the user comes to them.
-if [ "${1:-}" = seen ]; then
-  removed=
-  for TMUX_PANE in $(tmux list-panes -a -F '#{?@claude_notified,#{pane_id},}'); do
-    if watched; then unnotify; removed="$removed $TMUX_PANE"; fi
-  done
-  if [ -w "$logfile" ]; then
-    printf '%s seen/%s removed:%s\n' "$(date '+%m-%d %H:%M:%S')" "${2:--}" "${removed:- -}" >> "$logfile"
-  fi
-  exit 0
-fi
-
 old=$(get '#{@claude}')
 case ${1:-} in
   busy|ask|idle) tmux set-option -p -t "$TMUX_PANE" @claude "$1" ;;
@@ -163,30 +143,37 @@ esac
 # A notification only when the state changes: several hooks report the same
 # "ask", and "idle" is also reported when a session starts or is interrupted at
 # the prompt.
-# The notification is removed when the session ends, and when the state changes
-# under the eyes of the user (they sent a prompt or answered). A change while
-# they are away (a background task finished and the session went on, say)
-# leaves it for them to find.
 case $old:${1:-} in
   ask:ask|busy:busy|idle:idle) ;;
   *:ask) kind=$(ask_kind); notify "${kind:-回答待ち}" ;;
   busy:idle) notify "完了" ;;
-  *:clear) unnotify ;;
-  *) if watched; then unnotify; fi ;;
 esac
+
+# The notification about this pane, if terminal-notifier sent one (the pane
+# option @claude_notified remembers it), is removed when the session ends and
+# when the user is looking at the pane: they came to it (seen), sent a prompt
+# or answered. While they are away it stays in the notification centre for
+# them to find, whatever the session goes on to do (a background task finished
+# and the session went on, say).
+if [ -n "$(get '#{@claude_notified}')" ] && { [ "${1:-}" = clear ] || watched; }; then
+  did="${did:+$did,}unnotify"
+  tmux set-option -p -u -t "$TMUX_PANE" @claude_notified
+  terminal-notifier -remove "claude-code-$TMUX_PANE" </dev/null &
+fi
 
 # The log line: time, pane, session and window, what called (hook event, with
 # the tool or the kind of notification, the permission mode, and for Stop the
-# number of background tasks still running), the change of the state, whether
-# the user is looking at the pane, what was done
+# number of background tasks still running; nothing for tmux), the change of
+# the state, whether the user is looking at the pane, what was done
 if [ -w "$logfile" ]; then
+  by=$(printf '%s' "$input" | jq -r '
+    [ .hook_event_name // empty, (.tool_name // .notification_type // .source // empty),
+      .permission_mode // empty,
+      (if .background_tasks then "bg=\(.background_tasks | length)" else empty end),
+      (if .stop_hook_active then "stop_hook_active" else empty end) ]
+    | join("/")')
   printf '%s %s %s %s %s->%s %s %s\n' "$(date '+%m-%d %H:%M:%S')" "$TMUX_PANE" \
-    "$(get '#{session_name}:#{window_index}')" \
-    "$(printf '%s' "$input" | jq -r '
-      [ .hook_event_name, (.tool_name // .notification_type // .source // empty), .permission_mode,
-        (if .background_tasks then "bg=\(.background_tasks | length)" else empty end),
-        (if .stop_hook_active then "stop_hook_active" else empty end) ]
-      | map(select(. != null)) | join("/")')" \
+    "$(get '#{session_name}:#{window_index}')" "${by:--}" \
     "${old:--}" "${1:--}" "$(watched && echo watched || echo away)" "${did:--}" >> "$logfile"
 fi
 exit 0

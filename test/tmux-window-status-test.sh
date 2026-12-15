@@ -20,9 +20,11 @@ wait_for() { n=0; until eval "$1"; do n=$((n+1)); [ $n -ge 50 ] && return 1; sle
 # What the status line shows for a window (default: window 0)
 label() { tmux display-message -p -t "w:${1:-0}" "#{E:${2:-window-status-format}}" 2>/dev/null; }
 
-# Only the window list lines: the rest of .tmux.conf needs the real environment
-grep -E '^(set -g @(pane|tree)_|setw? -g window-status-(current-)?format |bind w )' "$REPO/.tmux.conf" > "$T/test.conf"
-check ".tmux.conf sets the window list formats" '[ "$(wc -l < "$T/test.conf")" -eq 7 ]' 'cat "$T/test.conf"'
+# Only the window list lines and what removes a notification (with the hook of
+# this repository): the rest of .tmux.conf needs the real environment
+grep -E '^(set -g @(pane|tree)_|setw? -g window-status-(current-)?format |bind w |set -g focus-events |set-hook -g pane-focus-in )' "$REPO/.tmux.conf" |
+  sed "s|~/.claude/hooks/tmux-claude-state.sh|$HOOK|" > "$T/test.conf"
+check ".tmux.conf sets the window list formats and the hook" '[ "$(wc -l < "$T/test.conf")" -eq 9 ]' 'cat "$T/test.conf"'
 
 echo "== one pane"
 tmux -f "$T/test.conf" new-session -d -s w -x 200 -y 50 "zsh -f"
@@ -60,7 +62,11 @@ state() {
   printf '%s' "${2:-"{}"}" |
     PATH="$HOOK_PATH" __CFBundleIdentifier=com.example.term TMUX_PANE="$P0" sh "$HOOK" "$1"
 }
+# seen PANE: the hook as tmux runs it when the user comes to the pane
+seen() { PATH="$HOOK_PATH" sh "$HOOK" seen "$1" < /dev/null; }
 claude_option() { tmux show-options -p -v -t "$P0" @claude 2>/dev/null; }
+# notified PANE: what remembers that the pane has a notification
+notified() { tmux show-options -p -v -t "$1" @claude_notified 2>/dev/null; }
 # The notification sent since the last call, or nothing (the hook sends it in
 # the background, so wait up to a second for it)
 notification() {
@@ -149,28 +155,23 @@ check "terminal-notifier gets the texts, the command of the click and the termin
 check "command of the click succeeds when no client is attached" \
   'env -i PATH=/usr/bin:/bin /bin/sh -c "$JUMP"'
 
-
-# What tmux runs when what the user looks at may have changed
-seen() { PATH="$HOOK_PATH" sh "$HOOK" seen test < /dev/null; }
 state busy
 N=$(notification)
 check "notification stays when the session goes on while nobody looks at the pane" \
-  '[ -z "$N" ] && [ -n "$(tmux show-options -p -v -t "$P0" @claude_notified)" ]' 'echo "$N"'
-seen
+  '[ -z "$N" ] && [ -n "$(notified "$P0")" ]' 'echo "$N"'
+seen "$P0"
 N=$(notification)
 check "and when the user looks elsewhere" '[ -z "$N" ]' 'echo "$N"'
 state clear
 N=$(notification)
 check "end of the session removes the notification" \
   '[ "$N" = "$(printf "%s\n" -remove "claude-code-$P0")" ]' 'echo "$N"'
-state idle
 state clear
 N=$(notification)
 check "nothing is removed when there is no notification" '[ -z "$N" ]' 'echo "$N"'
 HOOK_PATH=${HOOK_PATH#*:}
 tmux select-pane -t "$P0" -T ""
 
-state clear
 tmux set-option -p -t "$P0" @command "claude --resume abc"
 
 echo "== several panes: only the active one is shown"
@@ -246,25 +247,24 @@ check "and selects the window and the pane" \
   'tmux display-message -p -t w: "#{window_index} #{pane_id}"'
 
 echo "== the user comes to a pane with a notification"
-# The pane the client now shows: its notification goes when the client has the
-# focus, and stays when it has not (tmux decides which this client is)
-tmux set-option -p -t "$P1" @claude_notified 1
-FLAGS=$(tmux list-clients -F '#{client_flags}')
-PATH="$T/tn:$HOOK_PATH" sh "$HOOK" seen test < /dev/null
-N=$(notification)
-case $FLAGS in
-  *focused*) check "notification of the pane on screen is removed" \
-    '[ "$N" = "$(printf "%s\n" -remove "claude-code-$P1")" ]' 'echo "$N"' ;;
-  *) check "notification stays while the terminal has no focus" '[ -z "$N" ]' 'echo "$N"' ;;
-esac
+# The client has the focus (tmux takes that of a control mode client as given)
+# and shows $P1. tmux runs the hook of .tmux.conf with its own environment.
+HOOK_PATH="$T/tn:$HOOK_PATH"
+tmux set-environment -g PATH "$HOOK_PATH"
 tmux set-option -p -t "$P0" @claude_notified 1
-PATH="$T/tn:$HOOK_PATH" sh "$HOOK" seen test < /dev/null
+tmux select-pane -t "$P0"
+N=$(notification)
+check "selecting the pane removes its notification" \
+  '[ "$N" = "$(printf "%s\n" -remove "claude-code-$P0")" ] && [ -z "$(notified "$P0")" ]' 'echo "$N"'
+tmux set-option -p -t "$W1" @claude_notified 1
+seen "$W1"
 N=$(notification)
 check "notification of a pane that is not on screen stays" \
-  '[ -z "$N" ] && [ -n "$(tmux show-options -p -v -t "$P0" @claude_notified)" ]' 'echo "$N"'
-
-check ".tmux.conf runs the script when what the user looks at changes" \
-  '[ "$(grep -c "^set-hook -g .*tmux-claude-state.sh seen" "$REPO/.tmux.conf")" -ge 1 ]'
+  '[ -z "$N" ] && [ -n "$(notified "$W1")" ]' 'echo "$N"'
+tmux select-window -t w:1
+N=$(notification)
+check "until its window is selected" \
+  '[ "$N" = "$(printf "%s\n" -remove "claude-code-$W1")" ]' 'echo "$N"'
 
 tmux kill-server
 rm -rf "$T"
