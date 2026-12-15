@@ -1,4 +1,6 @@
-if [ -f ~/.zshrc ] ; then
+# A login shell that is interactive reads .zshrc by itself, after this file.
+# One that is not (zsh -l -c ...) does not, and gets it here.
+if [[ ! -o interactive && -f ~/.zshrc ]]; then
   . ~/.zshrc
 fi
 
