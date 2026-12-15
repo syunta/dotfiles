@@ -56,11 +56,3 @@ stty start undef
 
 # mise (node, pnpm, etc.)
 eval "$("$HOME/.local/bin/mise" activate zsh)"
-
-#THIS MUST BE AT THE END OF THE FILE FOR SDKMAN TO WORK!!!
-export SDKMAN_DIR="$HOME/.sdkman"
-[[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]] && source "$HOME/.sdkman/bin/sdkman-init.sh"
-# Keep the commands of SDKMAN behind all others on PATH, where they have been:
-# the java of mise comes first, and else /usr/bin/java runs the JDK of
-# $JAVA_HOME, which SDKMAN sets.
-[[ -o interactive ]] && path=(${path:#$SDKMAN_DIR/candidates/*} ${(M)path:#$SDKMAN_DIR/candidates/*})
