@@ -183,6 +183,29 @@ check "stop with nothing in the background notifies and has no mark" \
   '[ "$N" = "Claude Code: 完了 · w:0|fix the build|Done." ] && [ "$(claude_option)" = idle ]' \
   'echo "$N $(claude_option)"'
 
+# Claude Code keeps a monitor for each artifact (page) the session published:
+# it brings the session back when the user sends a comment on the page
+WATCH='{"type":"monitor","status":"running","description":"live updates for artifact https://claude.ai/code/artifact/abc"}'
+state busy
+state idle '{"last_assistant_message":"Done.","background_tasks":['"$WATCH"','"$WATCH"']}'
+N=$(notification)
+check "stop with only the watches of published artifacts is the end of the work" \
+  '[ "$N" = "Claude Code: 完了 · w:0|fix the build|Done." ] && [ "$(claude_option)" = idle ]' \
+  'echo "$N $(claude_option)"'
+
+state busy
+state idle '{"last_assistant_message":"Done.","background_tasks":['"$WATCH"',{"type":"shell","command":"pnpm dev"}]}'
+N=$(notification)
+check "with a command in the background too, the command is what goes on" \
+  '[ "$N" = "Claude Code: 完了 · w:0|fix the build|Done." ] && [ "$(claude_option)" = wait ]' \
+  'echo "$N $(claude_option)"'
+
+state busy
+state idle '{"background_tasks":[{"type":"monitor","status":"running","description":"CI run of the branch"}]}'
+N=$(notification)
+check "monitor that the session set up to wait for something still counts" \
+  '[ -z "$N" ] && [ "$(claude_option)" = wait ]' 'echo "$N $(claude_option)"'
+
 echo "== notifications with terminal-notifier"
 HOOK_PATH="$T/tn:$HOOK_PATH"
 tmux select-pane -t "$P0" -T "✳ [wip] fix the build"
@@ -241,10 +264,10 @@ notification > /dev/null
 echo "== the log, kept while its file exists, tells why a state was set"
 mkdir "$T/cache"
 : > "$T/cache/tmux-claude-state.log"
-printf '%s' '{"hook_event_name":"Stop","background_tasks":[{"type":"shell","status":"running"},{"type":"monitor","status":"running","server":"docs"}],"session_crons":[{"id":"c1"}]}' |
+printf '%s' '{"hook_event_name":"Stop","background_tasks":[{"type":"shell","status":"running","description":"dev server","command":"pnpm dev"},{"type":"monitor","status":"running","server":"docs","tool":"watch","description":"Comments on the page of the long title"}],"session_crons":[{"id":"c1"}]}' |
   PATH="$HOOK_PATH" XDG_CACHE_HOME="$T/cache" TMUX_PANE="$P0" sh "$HOOK" idle
-check "line of a stop names what goes on in the background: kind, server and status" \
-  'grep -q " Stop/bg=shell:running+monitor@docs:running/cron=1 -->wait " "$T/cache/tmux-claude-state.log"' \
+check "line of a stop names what goes on in the background: kind, server, tool, status and what it is" \
+  'grep -q " Stop/bg=shell:running+monitor@docs/watch:running(Comments_on_the_page_of_the_lo)/cron=1 -->wait " "$T/cache/tmux-claude-state.log"' \
   'cat "$T/cache/tmux-claude-state.log"'
 state clear
 notification > /dev/null

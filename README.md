@@ -118,6 +118,8 @@ hooks の登録は `~/.claude/settings.json` (dotfiles の管理外) に手で�
 
 `idle` で呼ばれても、hook の入力にバックグラウンドのタスクか予約が残っていれば
 (`Stop` の `background_tasks` と `session_crons`)、状態は `wait` (`claude&`) になる。
+公開したアーティファクト (ページ) ごとに Claude Code が残す見張り (`live updates for artifact ...` という monitor) は数えない。
+ユーザーがページにコメントを送ったときにセッションを起こすだけで、作業は残っていない。
 
 同じスクリプトが macOS の通知も出す。
 `terminal-notifier` (`Brewfile` にある) があればそれで出し、通知をクリックするとそのペインに移る。

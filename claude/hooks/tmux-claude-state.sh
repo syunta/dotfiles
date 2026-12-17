@@ -92,9 +92,14 @@ detail() {
 #          workflow, a monitor, a scheduled prompt...
 #   shell  only commands, which may never end (a dev server)
 #   or nothing
+# Not counted: the monitor Claude Code keeps for each artifact (page) that the
+# session published, "live updates for artifact URL". It brings the session
+# back when the user sends a comment on the page, and stays for the rest of
+# the session: no work goes on there.
 pending() {
   printf '%s' "$input" | jq -r '
-    (.background_tasks // []) as $tasks
+    (.background_tasks // [] | map(select(
+      (.type == "monitor" and ((.description // "") | startswith("live updates for artifact"))) | not))) as $tasks
     | if ($tasks | map(select(.type != "shell")) | length) + (.session_crons // [] | length) > 0 then "self"
       elif ($tasks | length) > 0 then "shell"
       else "" end'
@@ -190,15 +195,19 @@ fi
 
 # The log line: time, pane, session and window, what called (hook event, with
 # the tool or the kind of notification, the permission mode, and for Stop what
-# goes on in the background, each as kind[@MCP server][:status], and the number
-# of scheduled prompts; nothing for tmux), the change of the state, whether the user is
+# goes on in the background, each as kind[@MCP server[/tool]][:status] and, but
+# for commands, (the start of its description), and the number of scheduled
+# prompts; nothing for tmux), the change of the state, whether the user is
 # looking at the pane, what was done
 if [ -w "$logfile" ]; then
   by=$(printf '%s' "$input" | jq -r '
     [ .hook_event_name // empty, (.tool_name // .notification_type // .source // empty),
       .permission_mode // empty,
       (if .background_tasks then "bg=\(.background_tasks
-        | map((.type // "?") + (if .server then "@" + .server else "" end) + (if .status then ":" + .status else "" end))
+        | map((.type // "?")
+            + (if .server then "@" + .server + (if .tool then "/" + .tool else "" end) else "" end)
+            + (if .status then ":" + .status else "" end)
+            + (if .type != "shell" and .description then "(" + (.description[0:30] | gsub("[^[:alnum:]_.:@/-]"; "_")) + ")" else "" end))
         | join("+") | if . == "" then 0 else . end)" else empty end),
       (if (.session_crons // []) != [] then "cron=\(.session_crons | length)" else empty end),
       (if .stop_hook_active then "stop_hook_active" else empty end) ]
