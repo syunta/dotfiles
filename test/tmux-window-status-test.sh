@@ -25,14 +25,16 @@ label() { styled "$@" | sed 's/#\[[^]]*\]//g'; }
 styled() { tmux display-message -p -t "w:${1:-0}" "#{E:${2:-window-status-format}}" 2>/dev/null; }
 
 # Only the window list lines and what removes a notification (with the hook of
-# this repository): the rest of .tmux.conf needs the real environment
-grep -E '^(set -g @(pane|tree|claude)_|setw? -g window-status-(current-)?format |bind (w|C-w) |set -g status-fg |set -g focus-events |set-hook -g pane-focus-in )' "$REPO/.tmux.conf" |
+# this repository): the rest of .tmux.conf needs the real environment. What
+# the tree keeps folded has tests of its own (tmux-tree-test.sh); the commands
+# its keys are bound to are loaded for the bindings of prefix + w.
+grep -E '^(set -g @(pane|tree|claude)_|setw? -g window-status-(current-)?format |set -s command-alias\[9|bind (w|C-w) |set -g status-fg |set -g focus-events |set-hook -g pane-focus-in )' "$REPO/.tmux.conf" |
   sed "s|~/.claude/hooks/tmux-claude-state.sh|$HOOK|" > "$T/test.conf"
 # and the right end of the status line, without the command that saves the
 # sessions (it would save those of this server)
 grep -E '^set -g status-right(-length)? ' "$REPO/.tmux.conf" |
   sed 's|#(~/.local/bin/tmux-snapshot)||' >> "$T/test.conf"
-check ".tmux.conf sets the window list formats and the hook" '[ "$(wc -l < "$T/test.conf")" -eq 24 ]' 'cat "$T/test.conf"'
+check ".tmux.conf sets the window list formats and the hook" '[ "$(wc -l < "$T/test.conf")" -eq 30 ]' 'cat "$T/test.conf"'
 
 echo "== one pane"
 tmux -f "$T/test.conf" new-session -d -s w -x 200 -y 50 "zsh -f"

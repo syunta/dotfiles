@@ -26,6 +26,7 @@ link init.vim ~/.config/nvim/init.vim
 link mise/config.toml ~/.config/mise/config.toml
 link bin/tmux-snapshot ~/.local/bin/tmux-snapshot
 link bin/tmux-restore ~/.local/bin/tmux-restore
+link bin/tmux-tree ~/.local/bin/tmux-tree
 link zsh/tmux-pane-command.zsh ~/.config/zsh/tmux-pane-command.zsh
 link zsh/git-prompt.zsh ~/.config/zsh/git-prompt.zsh
 link claude/hooks/tmux-claude-state.sh ~/.claude/hooks/tmux-claude-state.sh

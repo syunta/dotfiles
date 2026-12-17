@@ -1,0 +1,89 @@
+#!/bin/sh
+# What is folded in the tree of prefix + w, kept from one opening to the next:
+# tmux forgets it when the tree closes, and has no way to ask for it.
+#
+# While the tree is open, .tmux.conf notes in @tree_log each item that a key
+# folds or unfolds. This script moves the notes to the session (@tree_shut:
+# folded) or the window (@tree_open: unfolded) itself, so that they follow it
+# when it is renamed or moved, and opens the tree folded the same way.
+#   tmux-tree open PANE  open the tree in PANE, as .tmux.conf has it for
+#                        prefix + w, and type the keys that fold it as it was.
+#                        Fails when it did not open the tree.
+#   tmux-tree sync       when the tree closes: take over the notes
+mode=${1:-}
+case $mode in open|sync) ;; *) echo "usage: tmux-tree open PANE | sync" >&2; exit 2 ;; esac
+tab=$(printf '\t')
+
+# One argument of the tmux command to run per line: the options to set, and
+# for "open" the tree and its keys.
+args=$(
+  tmux display-message -p "log${tab}#{@tree_log}" \; \
+    list-panes -a -F "pane${tab}#{session_id}${tab}#{session_grouped}${tab}#{@tree_shut}${tab}#{window_id}${tab}#{window_index}${tab}#{@tree_open}${tab}#{pane_id}${tab}#{session_name}" 2>/dev/null |
+  awk -F "$tab" -v mode="$mode" -v pane="${2:-}" '
+    function emit(a1, a2, a3, a4, a5) {
+      print "set-option"; print "-q" a1
+      if (a2 != "") print a2; if (a3 != "") print a3; if (a4 != "") print a4; if (a5 != "") print a5
+      print ";"
+    }
+    function go(n,   k) { for (k = "g"; n > 0; n--) k = k "j"; return k }
+    BEGIN { last = -1; here = -1 }
+    $1 == "log" { notes = $2; noted = (notes != ""); next }
+    {
+      s = substr($2, 2) + 0; w = $5; i = $6 + 0
+      if ($3 == 1) grouped = 1
+      if (!(s in id)) { id[s] = $2; named[$9] = s; shut[s] = ($4 != ""); top[s] = -1; if (s > last) last = s }
+      if (!((s, i) in win)) { win[s, i] = w; unfolded[w] = ($7 != ""); if (i > top[s]) top[s] = i }
+      panes[w]++
+      if ($8 == pane) { here = s; herew = w }
+    }
+    END {
+      # the notes, oldest first:  s=NAME:  s=NAME:INDEX.  (s: folded, o:
+      # unfolded; a pane is nothing to fold)   S:  O:  (all the sessions)
+      while (notes != "") {
+        if (notes ~ /^[SO]:/) {
+          to = (substr(notes, 1, 1) == "S"); notes = substr(notes, 3)
+          for (s in id) { shut[s] = to; news[s] = 1 }
+        } else if (match(notes, /^[so]=[^:]*:([0-9]+\.(%[0-9]+)?)?/)) {
+          note = substr(notes, 1, RLENGTH); notes = substr(notes, RLENGTH + 1)
+          to = (substr(note, 1, 1) == "s")
+          colon = index(note, ":"); name = substr(note, 3, colon - 3); rest = substr(note, colon + 1)
+          if (!(name in named)) continue
+          s = named[name]
+          if (rest == "") { shut[s] = to; news[s] = 1 }
+          else if (rest ~ /^[0-9]+\.$/ && ((s, rest + 0) in win)) { w = win[s, rest + 0]; unfolded[w] = !to; neww[w] = 1 }
+        } else notes = substr(notes, 2)
+      }
+      for (s in news) if (shut[s]) emit("", "-t", id[s], "@tree_shut", "1"); else emit("u", "-t", id[s], "@tree_shut")
+      for (w in neww) if (unfolded[w]) emit("w", "-t", w, "@tree_open", "1"); else emit("wu", "-t", w, "@tree_open")
+      if (noted) emit("gu", "@tree_log")
+      if (mode != "open" || !NR) exit
+
+      print "choose-tree"; print "-Zw"; print "-t"; print pane; print "-F"; print "#{E:@tree_line}"; print ";"
+      # The tree opens with the sessions unfolded and the windows folded, the
+      # sessions in the order of their ids, and the cursor on the window of
+      # the pane. From the top down: unfold the windows of a session, then
+      # fold the session (tmux keeps what is unfolded inside it). "line" is
+      # where the next item is after that; go(LINE) is the keys to get there.
+      line = 0; lines = -1; linew = -1
+      for (s = 0; s <= last && !grouped; s++) {
+        if (!(s in id)) continue
+        first = line++
+        for (i = 0; i <= top[s]; i++) {
+          if (!((s, i) in win)) continue
+          w = win[s, i]
+          if (w == herew) linew = line
+          if (unfolded[w]) { keys = keys go(line) "+"; line += panes[w] }
+          line++
+        }
+        if (s == here) lines = first
+        if (shut[s]) { keys = keys go(first) "-"; line = first + 1; if (s == here) linew = -1 }
+      }
+      if (keys != "") { print "send-keys"; print "-t"; print pane; print "-l"; print keys go(linew >= 0 ? linew : (lines >= 0 ? lines : 0)) }
+    }'
+)
+if [ -z "$args" ]; then [ "$mode" = sync ]; exit; fi
+set --
+while IFS= read -r arg; do set -- "$@" "$arg"; done <<EOF
+$args
+EOF
+tmux "$@" 2>/dev/null
