@@ -120,9 +120,12 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # new notification replaces the one before it about the same pane, and the
 # notification is removed when the user looks at the pane (the end of the
 # script). Else sent with osascript, and a click does nothing useful.
+# The pane option @claude_notified remembers the notification until the user
+# looks at the pane: the window lists of .tmux.conf mark the pane with it.
 notify() {
   if watched; then return 0; fi
   did="notify($1)"
+  tmux set-option -p -t "$TMUX_PANE" @claude_notified 1
   title="Claude Code: $1 · $(get '#{session_name}:#{window_index}')"
   subtitle=$(topic)
   body=$(detail)
@@ -138,7 +141,6 @@ notify() {
     [ -n "$subtitle" ] && set -- "$@" -subtitle "\\$subtitle"
     [ -n "${__CFBundleIdentifier:-}" ] && set -- "$@" -activate "$__CFBundleIdentifier"
     terminal-notifier "$@" </dev/null &
-    tmux set-option -p -t "$TMUX_PANE" @claude_notified 1
   elif command -v osascript; then
     # The texts go to osascript as arguments, never into the script source ("-"
     # keeps a text that starts with a hyphen from being read as an option).
@@ -174,16 +176,16 @@ case $old:$state in
   busy:wait) [ "$pending" = shell ] && notify "完了" ;;
 esac
 
-# The notification about this pane, if terminal-notifier sent one (the pane
-# option @claude_notified remembers it), is removed when the session ends and
-# when the user is looking at the pane: they came to it (seen), sent a prompt
-# or answered. While they are away it stays in the notification centre for
-# them to find, whatever the session goes on to do (a background task finished
-# and the session went on, say).
+# The notification about this pane (the pane option @claude_notified remembers
+# it) is over when the session ends and when the user is looking at the pane:
+# they came to it (seen), sent a prompt or answered. The mark in the window
+# lists goes, and terminal-notifier removes what it sent. While they are away
+# it stays in the notification centre for them to find, whatever the session
+# goes on to do (a background task finished and the session went on, say).
 if [ -n "$(get '#{@claude_notified}')" ] && { [ "$state" = clear ] || watched; }; then
   did="${did:+$did,}unnotify"
   tmux set-option -p -u -t "$TMUX_PANE" @claude_notified
-  terminal-notifier -remove "claude-code-$TMUX_PANE" </dev/null &
+  command -v terminal-notifier && terminal-notifier -remove "claude-code-$TMUX_PANE" </dev/null &
 fi
 
 # The log line: time, pane, session and window, what called (hook event, with

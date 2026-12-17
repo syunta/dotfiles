@@ -17,20 +17,27 @@ fail=0
 check() { if eval "$2"; then echo "PASS: $1"; else echo "FAIL: $1 (got [$(eval "${3:-label}")])"; fail=1; fi; }
 wait_for() { n=0; until eval "$1"; do n=$((n+1)); [ $n -ge 50 ] && return 1; sleep 0.1; done; }
 
-# What the status line shows for a window (default: window 0)
-label() { tmux display-message -p -t "w:${1:-0}" "#{E:${2:-window-status-format}}" 2>/dev/null; }
+# What the status line shows for a window (default: window 0): the text, and
+# the text with its colours
+label() { styled "$@" | sed 's/#\[[^]]*\]//g'; }
+styled() { tmux display-message -p -t "w:${1:-0}" "#{E:${2:-window-status-format}}" 2>/dev/null; }
 
 # Only the window list lines and what removes a notification (with the hook of
 # this repository): the rest of .tmux.conf needs the real environment
-grep -E '^(set -g @(pane|tree)_|setw? -g window-status-(current-)?format |bind w |set -g focus-events |set-hook -g pane-focus-in )' "$REPO/.tmux.conf" |
+grep -E '^(set -g @(pane|tree|claude)_|setw? -g window-status-(current-)?format |bind (w|C-w) |set -g status-fg |set -g focus-events |set-hook -g pane-focus-in )' "$REPO/.tmux.conf" |
   sed "s|~/.claude/hooks/tmux-claude-state.sh|$HOOK|" > "$T/test.conf"
-check ".tmux.conf sets the window list formats and the hook" '[ "$(wc -l < "$T/test.conf")" -eq 9 ]' 'cat "$T/test.conf"'
+# and the right end of the status line, without the command that saves the
+# sessions (it would save those of this server)
+grep -E '^set -g status-right(-length)? ' "$REPO/.tmux.conf" |
+  sed 's|#(~/.local/bin/tmux-snapshot)||' >> "$T/test.conf"
+check ".tmux.conf sets the window list formats and the hook" '[ "$(wc -l < "$T/test.conf")" -eq 24 ]' 'cat "$T/test.conf"'
 
 echo "== one pane"
 tmux -f "$T/test.conf" new-session -d -s w -x 200 -y 50 "zsh -f"
 P0=$(tmux display-message -p -t w:0.0 '#{pane_id}')
 wait_for '[ "$(label)" = "0:\$*" ]'
 check "pane at the prompt is shown as \$" '[ "$(label)" = "0:\$*" ]'
+check "in the colour of the status line: no colour of its own" '[ "$(styled)" = "0:\$*" ]' styled
 
 tmux set-option -p -t "$P0" @command "claude --resume abc"
 check "running command is shown by its first word" '[ "$(label)" = "0:claude*" ]'
@@ -76,10 +83,13 @@ notification() {
 
 state busy
 check "working claude is marked with ..." '[ "$(label)" = "0:claude...*" ]'
+check "and is yellow, as in the tree" '[ "$(styled)" = "0:#[fg=yellow]claude...#[default]*" ]' styled
 
 state ask
 check "claude waiting for an answer is marked with ?" '[ "$(label)" = "0:claude?*" ]'
+check "and is red" '[ "$(styled)" = "0:#[fg=red]claude?#[default]*" ]' styled
 
+tmux set-option -p -u -t "$P0" @claude_notified   # the user came and answered
 state idle
 check "claude waiting for a prompt has no mark" '[ "$(label)" = "0:claude*" ]'
 
@@ -206,6 +216,26 @@ tmux select-pane -t "$P0" -T ""
 
 tmux set-option -p -t "$P0" @command "claude --resume abc"
 
+echo "== work that ended while nobody looked at the pane"
+state idle
+state busy
+state idle
+check "claude that ended its work is marked with ! until the user comes to the pane" \
+  '[ "$(label)" = "0:claude!*" ]'
+
+state busy
+check "claude that works again has the mark of the work only" '[ "$(label)" = "0:claude...*" ]'
+
+state idle '{"background_tasks":[{"type":"shell","command":"pnpm dev"}]}'
+check "work that ended with commands left in the background has both marks" \
+  '[ "$(label)" = "0:claude&!*" ]'
+
+state busy
+state ask
+check "question keeps its own mark" '[ "$(label)" = "0:claude?*" ]'
+state clear
+notification > /dev/null
+
 echo "== several panes: only the active one is shown"
 P1=$(tmux split-window -t "$P0" -P -F '#{pane_id}' "zsh -f")
 wait_for '[ "$(label)" = "0:\$*" ]'
@@ -240,7 +270,9 @@ echo "== prefix + w tree"
 tree() { tmux display-message -p -t "$2" "#{E:@tree_$1}" 2>/dev/null; }
 
 check "prefix + w uses the tree formats" \
-  'tmux list-keys -T prefix w | grep -q "@tree_window"' 'tmux list-keys -T prefix w'
+  'tmux list-keys -T prefix w | grep -q "@tree_line"' 'tmux list-keys -T prefix w'
+check "prefix + C-w uses them too, for the panes of Claude Code only" \
+  'tmux list-keys -T prefix C-w | grep "@tree_line" | grep -q "@tree_claude"' 'tmux list-keys -T prefix C-w'
 
 check "window with several panes shows its name, the active pane and its flags" \
   '[ "$(tree window w:0)" = "api:sleep*" ]' 'tree window w:0'
@@ -258,8 +290,55 @@ W1=$(tmux display-message -p -t w:1.0 '#{pane_id}')
 tmux set-option -p -t "$W1" @command "claude"
 tmux set-option -p -t "$W1" @claude busy
 tmux select-pane -t "$W1" -T "fix the build"
-check "window with one pane shows the claude mark and the pane title" \
-  '[ "$(tree window w:1)" = "claude...: \"fix the build\"" ]' 'tree window w:1'
+check "window with one pane shows the claude mark, in the colour of the state, and the pane title" \
+  '[ "$(tree window w:1)" = "#[fg=yellow]claude...#[default]: \"fix the build\"" ]' 'tree window w:1'
+
+tmux set-option -p -t "$W1" @claude ask
+check "claude waiting for an answer is red" \
+  '[ "$(tree window w:1)" = "#[fg=red]claude?#[default]: \"fix the build\"" ]' 'tree window w:1'
+# a line of the tree starts in the colour of the lists and makes it, with the
+# reverse of a marked line, what "#[default]" after a colour goes back to
+check "line of the tree is in the colour of the status line" \
+  '[ "$(tree line "$W1")" = "#[fg=$(tmux show-options -gv status-fg)]#[push-default]#[fg=red]claude?#[default]*: \"fix the build\"" ]' \
+  'tree line "$W1"'
+tmux select-pane -m -t "$W1"
+check "marked line stays reversed after the colour of the state" \
+  '[ "$(tree line "$W1")" = "#[fg=$(tmux show-options -gv status-fg)]#[reverse]#[push-default]#[fg=red]claude?#[default]*M: \"fix the build\"" ]' \
+  'tree line "$W1"'
+tmux select-pane -M
+
+tmux set-option -p -t "$W1" @claude wait
+check "claude that stopped with work in the background is cyan" \
+  '[ "$(tree window w:1)" = "#[fg=cyan]claude&#[default]: \"fix the build\"" ]' 'tree window w:1'
+
+tmux set-option -p -t "$W1" @claude idle
+check "claude waiting for a prompt has no colour" \
+  '[ "$(tree window w:1)" = "claude: \"fix the build\"" ]' 'tree window w:1'
+check "session without anything to report shows its windows only" \
+  '[ "$(tree session w:)" = "2 windows" ]' 'tree session w:'
+
+tmux set-option -p -t "$W1" @claude_notified 1
+check "claude that ended its work while nobody looked is green" \
+  '[ "$(tree window w:1)" = "#[fg=green]claude!#[default]: \"fix the build\"" ]' 'tree window w:1'
+check "pane line has the colour too" \
+  '[ "$(tree pane "$W1")" = "#[fg=green]claude!#[default]*: \"fix the build\"" ]' 'tree pane "$W1"'
+check "session line counts the work that ended" \
+  '[ "$(tree session w:)" = "2 windows  #[fg=green]!1#[default]" ]' 'tree session w:'
+
+# w:0 has three panes: $P0 becomes a working claude, $P1 runs pnpm
+tmux set-option -p -t "$W1" @claude ask
+tmux set-option -p -t "$P0" @command "claude"
+tmux set-option -p -t "$P0" @claude busy
+tmux set-option -p -t "$P1" @claude busy   # left behind by a dead claude
+check "session line counts the panes of all its windows, answers first" \
+  '[ "$(tree session w:)" = "2 windows  #[fg=red]?1#[default]  #[fg=yellow]...1#[default]" ]' 'tree session w:'
+
+check "prefix + C-w keeps the panes of Claude Code" \
+  '[ "$(tree claude "$W1")" = 1 ] && [ "$(tree claude "$P0")" = 1 ]' 'tree claude "$W1"; tree claude "$P0"'
+check "and leaves out the others" '[ "$(tree claude "$P1")" = 0 ]' 'tree claude "$P1"'
+tmux set-option -p -u -t "$W1" @claude_notified
+tmux set-option -p -u -t "$P0" @command
+tmux set-option -p -u -t "$P1" @claude
 
 echo "== click on the notification"
 # A control mode client stands in for the terminal: attached to another
@@ -297,6 +376,17 @@ tmux select-window -t w:1
 N=$(notification)
 check "until its window is selected" \
   '[ "$N" = "$(printf "%s\n" -remove "claude-code-$W1")" ]' 'echo "$N"'
+
+echo "== the tree explains its marks and colours in the status line"
+right() { tmux display-message -p -t w: '#{E:status-right}'; }
+check "right end of the status line is the clock" 'right | grep -qx "\[20[0-9-]* [0-9:]*\]"' right
+tmux choose-tree -t w:
+wait_for '[ "$(tmux display-message -p -t w: "#{pane_mode}")" = tree-mode ]'
+check "while the tree is open, it is what the marks mean, each in its colour" \
+  '[ "$(right)" = "#[fg=red]? 回答待ち  #[fg=green]! 未読  #[fg=yellow]... 作業中  #[fg=cyan]& バックグラウンド待ち" ]' right
+tmux send-keys -t w: q
+wait_for '[ -z "$(tmux display-message -p -t w: "#{pane_mode}")" ]'
+check "and the clock again when the tree is closed" 'right | grep -qx "\[20[0-9-]* [0-9:]*\]"' right
 
 tmux kill-server
 rm -rf "$T"
