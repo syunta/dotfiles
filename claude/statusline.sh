@@ -2,12 +2,13 @@
 # The status line of Claude Code: the session id (for "claude --resume"), and
 # what Claude Code tells about the session on stdin, each left out when it is
 # not given:
-#   session: ID · ctx 42% · 5h 31% (18:20) · 7d 12% · PR #9420 承認済み
+#   session: ID · ctx 42% · 5h 31% (18:20) · 7d 12% · PR #9420 ✓
 #   ctx     how full the context is; at 100% Claude Code compacts it
 #   5h, 7d  how much of the limits of the plan is used, and when the limit
 #           comes back (for 7d, once half of it is used)
 #   spend   the same for the spend limit of a gateway
-#   PR      the open pull request of the branch and the state of its review
+#   PR      the open pull request of the branch and a mark for its review:
+#           ✓ approved, ✗ changes requested, ⋯ waiting for a review, ✎ draft
 # In the soft colour of the tmux status line (.tmux.conf); yellow from 60% and
 # red from 85%, green for an approved pull request, red for one with changes
 # requested.
@@ -35,7 +36,7 @@ exec jq -r '
     (.rate_limits.spend_limit | limit("spend"; ""; 101)),
     (.pr | objects | select(.number) | (.review_state // "") as $review
       | { text: ("PR #\(.number)"
-                 + ({ approved: " 承認済み", changes_requested: " 修正依頼", pending: " レビュー待ち", draft: " 下書き" }[$review] // "")),
+                 + ({ approved: " ✓", changes_requested: " ✗", pending: " ⋯", draft: " ✎" }[$review] // "")),
           colour: { approved: "32", changes_requested: "31" }[$review] })
   ] as $parts
   | "session: \(.session_id // "?")" as $id

@@ -26,8 +26,8 @@ check "session id alone, when Claude Code gives nothing else" '[ "$OUT" = "sessi
 
 FULL="{\"session_id\":\"$ID\",\"context_window\":{\"used_percentage\":42.7},\"rate_limits\":{\"five_hour\":{\"used_percentage\":31.2,\"resets_at\":$AT},\"seven_day\":{\"used_percentage\":12,\"resets_at\":$AT}},\"pr\":{\"number\":9420,\"review_state\":\"approved\"}}"
 OUT=$(text "$FULL")
-check "session id, context, the two limits with the time the short one comes back, and the pull request" \
-  '[ "$OUT" = "session: $ID · ctx 42% · 5h 31% (18:20) · 7d 12% · PR #9420 承認済み" ]'
+check "session id, context, the two limits with the time the short one comes back, and the pull request with a mark for its review" \
+  '[ "$OUT" = "session: $ID · ctx 42% · 5h 31% (18:20) · 7d 12% · PR #9420 ✓" ]'
 check "one line" '[ "$(line "$FULL" | wc -l | tr -d " ")" = 1 ]' 'line "$FULL" | wc -l'
 
 OUT=$(text "{\"session_id\":\"$ID\",\"context_window\":{\"used_percentage\":null},\"rate_limits\":{\"five_hour\":{\"used_percentage\":5}}}")
@@ -41,7 +41,7 @@ check "weekly limit tells when it comes back once half of it is used" \
 OUT=$(text "{\"session_id\":\"$ID\",\"rate_limits\":{\"spend_limit\":{\"used_percentage\":63.4}}}")
 check "spend limit of a gateway" '[ "$OUT" = "session: $ID · spend 63%" ]'
 
-for s in changes_requested:修正依頼 pending:レビュー待ち draft:下書き; do
+for s in changes_requested:✗ pending:⋯ draft:✎; do
   OUT=$(text "{\"session_id\":\"$ID\",\"pr\":{\"number\":7,\"review_state\":\"${s%%:*}\"}}")
   check "pull request: ${s%%:*}" '[ "$OUT" = "session: $ID · PR #7 ${s#*:}" ]'
 done
@@ -51,7 +51,7 @@ check "pull request without a review state" '[ "$OUT" = "session: $ID · PR #7" 
 echo "== colours"
 OUT=$(line "$FULL")
 check "soft colour of the tmux status line, green for an approved pull request" \
-  '[ "$OUT" = "${BASE}session: $ID · ctx 42% · 5h 31% (18:20) · 7d 12% · ${GREEN}PR #9420 承認済み${BASE}${END}" ]'
+  '[ "$OUT" = "${BASE}session: $ID · ctx 42% · 5h 31% (18:20) · 7d 12% · ${GREEN}PR #9420 ✓${BASE}${END}" ]'
 
 OUT=$(line "{\"session_id\":\"$ID\",\"context_window\":{\"used_percentage\":60},\"rate_limits\":{\"five_hour\":{\"used_percentage\":59.9}}}")
 check "yellow from 60%" '[ "$OUT" = "${BASE}session: $ID · ${YELLOW}ctx 60%${BASE} · 5h 59%${END}" ]'
@@ -61,17 +61,17 @@ check "red from 85%" '[ "$OUT" = "${BASE}session: $ID · ${YELLOW}ctx 84%${BASE}
 
 OUT=$(line "{\"session_id\":\"$ID\",\"pr\":{\"number\":7,\"review_state\":\"changes_requested\"}}")
 check "red for a pull request with changes requested" \
-  '[ "$OUT" = "${BASE}session: $ID · ${RED}PR #7 修正依頼${BASE}${END}" ]'
+  '[ "$OUT" = "${BASE}session: $ID · ${RED}PR #7 ✗${BASE}${END}" ]'
 
 echo "== narrow terminals"
-# 45 columns of session id + " · " + 53 columns of the rest = 101 columns;
+# 45 columns of session id + " · " + 46 columns of the rest = 94 columns;
 # Claude Code needs 4 columns of the terminal for itself
-OUT=$(text "$FULL" 105)
+OUT=$(text "$FULL" 98)
 check "one line when it fits" '[ "$(printf "%s\n" "$OUT" | wc -l | tr -d " ")" = 1 ]'
-OUT=$(text "$FULL" 104)
+OUT=$(text "$FULL" 97)
 check "session id on a line of its own when it does not" \
   '[ "$OUT" = "session: $ID
-ctx 42% · 5h 31% (18:20) · 7d 12% · PR #9420 承認済み" ]'
+ctx 42% · 5h 31% (18:20) · 7d 12% · PR #9420 ✓" ]'
 
 [ $fail -eq 0 ] && echo "ALL PASSED" || echo "SOME FAILED"
 exit $fail
