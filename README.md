@@ -30,8 +30,12 @@ mise trust && mise run setup
 PC 再起動で消える tmux session・タブと、各タブで動いていた Claude Code session を復元する。
 
 - `bin/tmux-snapshot` : 保存。`.tmux.conf` の `status-right` から status 更新のたび (15秒おき) に呼ばれ、
-  変化があったときだけ `~/.local/state/tmux-snapshot/snapshot-*.json` に書き出す
-  (直近30世代 + 前回の tmux サーバーの最後の状態を保持)。
+  変化があったときだけ `~/.local/state/tmux-snapshot/snapshot-*.json` に書き出す。
+  残すのは、直近 30 世代、それより前は 1 時間ごとの最後の 1 つ (snapshot のある 48 時間ぶん)、
+  前回の tmux サーバーの最後の状態。
+  tmux が付けたウィンドウ名 (中のプログラムの名前。`prefix + w` の一覧を開くと `[tmux]` になる) は保存しない。
+  復元されないものなので、変わるたびに世代を使わない。
+  `prefix + w` の一覧で畳んだセッション・開いたウィンドウも保存し、`tmux-restore` で戻す。
 - `bin/tmux-restore` : 復元。再起動後に手で実行する。先に `tmux new` してしまった後でも実行できる。
 - `zsh/tmux-pane-command.zsh` : 各ペインで実行中のコマンド (`pnpm dev` など) を tmux のペインオプション
   `@command` に記録する zsh フック。`.zshrc` から読み込む。コマンドが終了すると記録は消えるので、
@@ -93,7 +97,8 @@ session id は Claude Code が書き出す `~/.claude/sessions/<pid>.json` (非�
   tmux 自身は閉じると忘れるので、`.tmux.conf` と `bin/tmux-tree` で補っている :
   - 一覧を開いているあいだだけキーテーブルを `tree` に替え、畳む・開くキーを押した行を記録する
   - 閉じたときに、記録をセッション (`@tree_shut`) とウィンドウ (`@tree_open`) のオプションに移す。
-    名前を変えても状態は付いてくる。tmux サーバーを再起動すると消える
+    名前を変えても状態は付いてくる。tmux サーバーを再起動すると消えるが、
+    `bin/tmux-snapshot` が保存していて `tmux-restore` で戻る
   - 開くときに `bin/tmux-tree` が、同じ形になるキー操作を一覧に送る。カーソルは今いるウィンドウの行
     (そのセッションを畳んであればセッションの行) に置く
   - `bin/tmux-tree` が無ければ、tmux の初期状態 (セッションは開き、ウィンドウは畳む) で開く

@@ -104,5 +104,51 @@ tmux new-window -d -t hook; "$BIN/tmux-snapshot"
 check "old snapshots are pruned" '[ "$(ls "$D" | wc -l)" -le 32 ]'
 check "pre-reboot snapshot survives pruning" '[ -f "$D/snapshot-20260101-000000.json" ]'
 
+echo "== a window that tmux names after its program: the name is not worth a snapshot"
+rm "$D"/snapshot-2099*   # newer than any snapshot written now: it would be pruned at once
+tmux new-session -d -s names -x 120 -y 30; tmux rename-window -t names:0 kept
+tmux new-window -d -t names:1
+sleep 1; "$BIN/tmux-snapshot"
+window() { jq -c ".sessions[] | select(.name == \"names\").windows[$1] | $2" "$(ls "$D"/snapshot-2026* | tail -1)"; }
+check "name given by hand is stored" '[ "$(window 0 "[.name, .auto_rename]")" = "[\"kept\",false]" ]'
+check "name that tmux gives is not" '[ "$(window 1 "[.name, .auto_rename]")" = "[null,true]" ]'
+before=$(ls "$D")
+tmux send-keys -t names:1 'sleep 300' Enter
+wait_for '[ "$(tmux display-message -p -t names:1 "#{window_name}")" = sleep ]'
+sleep 1; "$BIN/tmux-snapshot"
+check "program starting in it makes no new snapshot" '[ "$(ls "$D")" = "$before" ]'
+out=$("$BIN/tmux-restore" -n "$(ls "$D"/snapshot-2026* | tail -1)")
+check "tmux-restore reads such a snapshot" 'echo "$out" | grep -q "^names"'
+
+echo "== beyond the newest snapshots, the last of each hour is kept"
+old() { cp "$D/snapshot-20260101-000000.json" "$D/snapshot-$1.json"; }
+for d in 01 02 03; do for h in 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19; do old "202501$d-${h}0000"; done; done
+for t in 100000 100500 105900 110000 115900 120000; do old "20260102-$t"; done
+i=0; while [ $i -lt 30 ]; do old "20260103-$(printf '%06d' $i)"; i=$((i+1)); done
+tmux new-window -d -t names; sleep 1; "$BIN/tmux-snapshot"
+# the newest 30: the three written by this server and 27 of these
+check "newest ones are all kept, the one before them is not" \
+  '[ -f "$D/snapshot-20260103-000003.json" ] && [ ! -f "$D/snapshot-20260103-000002.json" ]'
+check "of an hour before them, the last one" \
+  '[ "$(cd "$D" && ls snapshot-20260102-* | tr "\n" " ")" = "snapshot-20260102-105900.json snapshot-20260102-115900.json snapshot-20260102-120000.json " ]'
+# 48 hours: this one or two, 20260103-00, three of 20260102, 20260101-00
+n=$(ls "$D" | grep -c snapshot-2025)
+check "for the last 48 hours that have one" \
+  '[ "$n" -ge 41 ] && [ "$n" -le 42 ] && [ -f "$D/snapshot-20250103-190000.json" ] && [ ! -f "$D/snapshot-20250101-000000.json" ]'
+check "pre-reboot snapshot is still there" '[ -f "$D/snapshot-20260101-000000.json" ]'
+
+echo "== what is folded in the tree of prefix + w (bin/tmux-tree) comes back"
+tmux set-option -t names: @tree_shut 1
+tmux set-option -w -t names:1 @tree_open 1
+sleep 1; "$BIN/tmux-snapshot"
+latest=$(ls "$D"/snapshot-2026* | tail -1)
+folded() { jq -c '.sessions[] | [.name, .tree_shut, [.windows[].tree_open]]' "$latest" | tr '\n' ' '; }
+check "snapshot has the folded session and the unfolded window" \
+  '[ "$(folded)" = "[\"cmds\",false,[false,false,false]] [\"hook\",false,[false,false]] [\"names\",true,[false,true,false]] " ]'
+tmux kill-session -t names
+"$BIN/tmux-restore" "$latest" > /dev/null
+state() { tmux list-windows -t names: -F '#{window_index}:#{@tree_shut}:#{@tree_open}' | tr '\n' ' '; }
+check "tmux-restore folds the session and unfolds the window again" '[ "$(state)" = "0:1: 1:1:1 2:1: " ]'
+
 tmux kill-server; rm -rf "$T"
 if [ $fail -eq 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

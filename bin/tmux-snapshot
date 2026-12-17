@@ -2,7 +2,8 @@
 """Save the tmux layout and the Claude Code session running in each pane.
 
 Run periodically from the tmux status line (see .tmux.conf). Writes a new
-snapshot only when something changed, and keeps the last KEEP generations.
+snapshot only when something changed, and keeps the last KEEP generations and,
+before them, the last one of each hour for HOURS hours that have one.
 Restore with tmux-restore.
 
 Prints nothing on success so it can sit inside status-right.
@@ -15,6 +16,7 @@ import time
 from pathlib import Path
 
 KEEP = 30
+HOURS = 48
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "tmux-snapshot"
 # Claude Code writes <pid>.json here for every running session (internal format).
 CLAUDE_SESSIONS = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "sessions"
@@ -35,6 +37,10 @@ PANE_FORMAT = SEP.join(
         "pane_tty",
         "pane_active",
         "pane_current_path",
+        # What is folded in the tree of prefix + w: a session that is folded,
+        # a window that is unfolded (set by bin/tmux-tree).
+        "@tree_shut",
+        "@tree_open",
         # Command running in the pane, set by zsh/tmux-pane-command.zsh.
         # Kept last: it is the only field that may contain the separator.
         "@command",
@@ -88,12 +94,13 @@ def collect():
         return []
     ttys = pids_by_tty()
     sessions = {}
+    shut = {}
     for line in panes.stdout.splitlines():
-        fields = line.split(SEP, 12)
-        if len(fields) != 13:
+        fields = line.split(SEP, 14)
+        if len(fields) != 15:
             continue
         (session, w_index, w_name, auto_rename, w_active, layout,
-         p_index, pane_id, pane_pid, tty, p_active, cwd, command) = fields
+         p_index, pane_id, pane_pid, tty, p_active, cwd, tree_shut, tree_open, command) = fields
         if not cwd:
             # tmux cannot read the directory of a foreground program owned by
             # another user (setuid, e.g. top): use the pane's shell instead.
@@ -105,14 +112,19 @@ def collect():
         else:
             session_id = None
         windows = sessions.setdefault(session, {})
+        shut[session] = bool(tree_shut)
         window = windows.setdefault(
             int(w_index),
             {
                 "index": int(w_index),
-                "name": w_name,
+                # A name that tmux gives follows the program in the pane, and
+                # is "[tmux]" while the tree of prefix + w is open: it is not
+                # restored, and not worth a snapshot each time it changes.
+                "name": None if auto_rename == "1" else w_name,
                 "auto_rename": auto_rename == "1",
                 "active": w_active == "1",
                 "layout": layout,
+                "tree_open": bool(tree_open),
                 "panes": [],
             },
         )
@@ -128,7 +140,7 @@ def collect():
             if len(window["panes"]) == 1:
                 # Nothing to lay out, and the string changes on every terminal resize.
                 window["layout"] = None
-        result.append({"name": name, "windows": windows})
+        result.append({"name": name, "tree_shut": shut[name], "windows": windows})
     return result
 
 
@@ -151,6 +163,12 @@ def server_start():
 def prune():
     files = sorted(STATE_DIR.glob("snapshot-*.json"))
     keep = set(files[-KEEP:])
+    # "snapshot-YYYYmmdd-HH": the files are in the order of their time, so
+    # the last one of an hour is what stays in the dict
+    hours = {}
+    for f in files:
+        hours[f.name[:20]] = f
+    keep.update(list(hours.values())[-HOURS:])
     # The last snapshot of the previous tmux server is what tmux-restore
     # restores after a reboot: never let newer snapshots push it out.
     start = server_start()

@@ -129,6 +129,9 @@ def restore_window(session, window, first, run_commands):
         except RuntimeError:
             pass  # keep the tiled layout
 
+    if window.get("tree_open"):
+        tmux("set-option", "-w", "-t", window_id, "@tree_open", "1")
+
     resumed = typed = 0
     for pane, pid in zip(panes, pane_ids):
         if pane.get("active"):
@@ -155,6 +158,8 @@ def restore_session(session, run_commands):
             active = window_id
     if active:
         tmux("select-window", "-t", active)
+    if session.get("tree_shut"):
+        tmux("set-option", "-t", f"={name}:", "@tree_shut", "1")
     return resumed, typed
 
 
