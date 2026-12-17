@@ -29,6 +29,7 @@ link bin/tmux-restore ~/.local/bin/tmux-restore
 link zsh/tmux-pane-command.zsh ~/.config/zsh/tmux-pane-command.zsh
 link zsh/git-prompt.zsh ~/.config/zsh/git-prompt.zsh
 link claude/hooks/tmux-claude-state.sh ~/.claude/hooks/tmux-claude-state.sh
+link claude/statusline.sh ~/.claude/statusline.sh
 
 # GnuPG: only its configuration is linked. The keys and the state stay in
 # ~/.gnupg, a directory of its own, out of this repository.

@@ -167,3 +167,31 @@ hooks の登録は `~/.claude/settings.json` (dotfiles の管理外) に手で�
   }
 }
 ```
+
+## Claude Code のステータスライン
+
+Claude Code の画面下の 1 行に、セッション id と、Claude Code が渡してくるセッションの情報を出す (`claude/statusline.sh`)。
+
+```
+session: 7e60cb73-8199-4303-83a8-47e18a95e048 · ctx 42% · 5h 31% (18:20) · 7d 12% · PR #9420 承認済み
+```
+
+- `session` : セッション id。`claude --resume <id>` に使う。必ず出す
+- `ctx` : コンテキストの使用率。100% で Claude Code が圧縮する
+- `5h`、`7d` : プランの利用枠 (5 時間枠、7 日枠) の使用率と、枠が回復する時刻。
+  7 日枠の時刻は、半分を使ってから出す
+- `PR` : そのブランチの PR と、レビューの状態 (承認済み、修正依頼、レビュー待ち、下書き)
+- Claude Code が渡してこないものは出さない (最初の応答の前の利用枠、PR の無いブランチなど)
+- 色 : 基本は tmux のステータスバーと同じ淡い藤色。使用率は 60% から黄、85% から赤。
+  PR は承認済みが緑、修正依頼が赤
+- 全部で 100 桁ほど。ペインの幅に収まらないときは、セッション id を 1 行目、残りを 2 行目に分ける
+- `test/claude-statusline-test.sh` : 上記のテスト
+
+`claude/statusline.sh` は `~/.claude/statusline.sh` にリンクする。
+登録は `~/.claude/settings.json` (dotfiles の管理外) に手で書く。
+
+```json
+{
+  "statusLine": { "type": "command", "command": "sh ~/.claude/statusline.sh" }
+}
+```
