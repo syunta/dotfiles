@@ -189,15 +189,17 @@ if [ -n "$(get '#{@claude_notified}')" ] && { [ "$state" = clear ] || watched; }
 fi
 
 # The log line: time, pane, session and window, what called (hook event, with
-# the tool or the kind of notification, the permission mode, and for Stop the
-# kinds of the background tasks still running and the number of scheduled
-# prompts; nothing for tmux), the change of the state, whether the user is
+# the tool or the kind of notification, the permission mode, and for Stop what
+# goes on in the background, each as kind[@MCP server][:status], and the number
+# of scheduled prompts; nothing for tmux), the change of the state, whether the user is
 # looking at the pane, what was done
 if [ -w "$logfile" ]; then
   by=$(printf '%s' "$input" | jq -r '
     [ .hook_event_name // empty, (.tool_name // .notification_type // .source // empty),
       .permission_mode // empty,
-      (if .background_tasks then "bg=\(.background_tasks | map(.type) | join("+") | if . == "" then 0 else . end)" else empty end),
+      (if .background_tasks then "bg=\(.background_tasks
+        | map((.type // "?") + (if .server then "@" + .server else "" end) + (if .status then ":" + .status else "" end))
+        | join("+") | if . == "" then 0 else . end)" else empty end),
       (if (.session_crons // []) != [] then "cron=\(.session_crons | length)" else empty end),
       (if .stop_hook_active then "stop_hook_active" else empty end) ]
     | join("/")')

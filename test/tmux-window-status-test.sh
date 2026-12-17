@@ -12,6 +12,8 @@ HOOK=$REPO/claude/hooks/tmux-claude-state.sh
 T=$(mktemp -d /tmp/tmxw.XXXXXX)
 unset TMUX TMUX_PANE
 export TMUX_TMPDIR="$T"
+# the log of the hook, when the user keeps one, is not for these calls
+export XDG_CACHE_HOME="$T/cache"
 fail=0
 # check NAME CONDITION [COMMAND printing what was got, for the failure message]
 check() { if eval "$2"; then echo "PASS: $1"; else echo "FAIL: $1 (got [$(eval "${3:-label}")])"; fail=1; fi; }
@@ -233,6 +235,17 @@ check "work that ended with commands left in the background has both marks" \
 state busy
 state ask
 check "question keeps its own mark" '[ "$(label)" = "0:claude?*" ]'
+state clear
+notification > /dev/null
+
+echo "== the log, kept while its file exists, tells why a state was set"
+mkdir "$T/cache"
+: > "$T/cache/tmux-claude-state.log"
+printf '%s' '{"hook_event_name":"Stop","background_tasks":[{"type":"shell","status":"running"},{"type":"monitor","status":"running","server":"docs"}],"session_crons":[{"id":"c1"}]}' |
+  PATH="$HOOK_PATH" XDG_CACHE_HOME="$T/cache" TMUX_PANE="$P0" sh "$HOOK" idle
+check "line of a stop names what goes on in the background: kind, server and status" \
+  'grep -q " Stop/bg=shell:running+monitor@docs:running/cron=1 -->wait " "$T/cache/tmux-claude-state.log"' \
+  'cat "$T/cache/tmux-claude-state.log"'
 state clear
 notification > /dev/null
 
