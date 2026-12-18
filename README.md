@@ -186,6 +186,31 @@ hooks の登録は `~/.claude/settings.json` (dotfiles の管理外) に手で�
 }
 ```
 
+## Claude Code のセッション名の付け直し
+
+Claude Code はセッションの名前 (ペインのタイトルにも出る) を最初のプロンプトから 1 回だけ付ける。
+作業が別の話題に移っても変わらないので、`claude/hooks/session-title.sh` が付け直す。
+
+- プロンプトのたびに呼ばれ、直近 10 件のプロンプト (1 件 300 文字まで) を控える
+- 10 プロンプトごとに、控えたプロンプトと最新の recap を Haiku に渡して名前を作らせる。
+  裏で動かすので、プロンプトの送信は待たされない
+- recap は、席を外して戻ったときに Claude Code が出す 1 行の要約 (`recap: ...`)。
+  会話の記録 (transcript) に `away_summary` として残っているものを読む。
+  記録の形式は Claude Code の内部のものなので、変わって読めなくなったらプロンプトだけで作る
+- できた名前は、次のプロンプトのときに Claude Code に渡す (`/rename` と同じ扱いになる)
+- `/rename` や `--name` で手で付けた名前は上書きしない
+- 名前を作る呼び出しは、設定・ツール・MCP サーバーを読み込まず、セッションも保存しない。
+  1 回あたり入力 900 トークン前後、出力 150〜200 トークン (Haiku)
+- 控えは `~/.local/state/claude-session-title/<セッション id>/` に置く。30 日使わなかったものは消す
+- `test/claude-session-title-test.sh` : 上記のテスト。偽の `claude` を使うので何も送らない
+
+`claude/hooks/session-title.sh` は `~/.claude/hooks/` にリンクする。
+登録は `~/.claude/settings.json` (dotfiles の管理外) の `UserPromptSubmit` に足す。
+
+```json
+{ "type": "command", "command": "sh ~/.claude/hooks/session-title.sh", "timeout": 5 }
+```
+
 ## Claude Code のステータスライン
 
 Claude Code の画面下の 1 行に、セッション id と、Claude Code が渡してくるセッションの情報を出す (`claude/statusline.sh`)。
