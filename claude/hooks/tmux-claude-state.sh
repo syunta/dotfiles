@@ -25,7 +25,8 @@ exec >/dev/null 2>&1
 
 # Show the pane in the terminal that the click brought to the front: switch the
 # tmux client that has the focus (wait a moment for the terminal to report it;
-# needs "focus-events on") or else the client used last.
+# needs "focus-events on") or else the client used last. The pane it showed is
+# kept in the option @jump_back.
 if [ "${1:-}" = jump ]; then
   [ $# -eq 4 ] || exit 0
   tmux() { command "$tmux_bin" -S "$socket" "$@"; }
@@ -38,7 +39,11 @@ if [ "${1:-}" = jump ]; then
   done
   [ -n "$client" ] || client=$(tmux list-clients -F '#{client_activity} #{client_name}' |
     sort -rn | awk 'NR == 1 { print $2 }')
-  [ -n "$client" ] && tmux switch-client -c "$client" -t "$pane"
+  [ -n "$client" ] || exit 0
+  # the pane the client leaves, for prefix + C-t of .tmux.conf to go back to
+  from=$(tmux display-message -p -c "$client" '#{pane_id}')
+  [ -n "$from" ] && [ "$from" != "$pane" ] && tmux set-option -g @jump_back "$from"
+  tmux switch-client -c "$client" -t "$pane"
   exit 0
 fi
 

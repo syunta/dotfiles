@@ -28,13 +28,13 @@ styled() { tmux display-message -p -t "w:${1:-0}" "#{E:${2:-window-status-format
 # this repository): the rest of .tmux.conf needs the real environment. What
 # the tree keeps folded has tests of its own (tmux-tree-test.sh); the commands
 # its keys are bound to are loaded for the bindings of prefix + w.
-grep -E '^(set -g @(pane|tree|claude)_|setw? -g window-status-(current-)?format |set -s command-alias\[9|bind (w|C-w) |set -g status-fg |set -g focus-events |set-hook -g pane-focus-in )' "$REPO/.tmux.conf" |
+grep -E '^(set -g @(pane|tree|claude)_|setw? -g window-status-(current-)?format |set -s command-alias\[9|bind (w|C-w|C-t) |set -g status-fg |set -g focus-events |set-hook -g pane-focus-in )' "$REPO/.tmux.conf" |
   sed "s|~/.claude/hooks/tmux-claude-state.sh|$HOOK|" > "$T/test.conf"
 # and the right end of the status line, without the command that saves the
 # sessions (it would save those of this server)
 grep -E '^set -g status-right(-length)? ' "$REPO/.tmux.conf" |
   sed 's|#(~/.local/bin/tmux-snapshot)||' >> "$T/test.conf"
-check ".tmux.conf sets the window list formats and the hook" '[ "$(wc -l < "$T/test.conf")" -eq 30 ]' 'cat "$T/test.conf"'
+check ".tmux.conf sets the window list formats and the hook" '[ "$(wc -l < "$T/test.conf")" -eq 31 ]' 'cat "$T/test.conf"'
 
 echo "== one pane"
 tmux -f "$T/test.conf" new-session -d -s w -x 200 -y 50 "zsh -f"
@@ -394,6 +394,26 @@ check "click switches the client to the session of the pane" \
 check "and selects the window and the pane" \
   '[ "$(tmux display-message -p -t w: "#{window_index} #{pane_id}")" = "0 $P1" ]' \
   'tmux display-message -p -t w: "#{window_index} #{pane_id}"'
+
+echo "== back to where the click came from (prefix + C-t)"
+FROM=$(tmux display-message -p -t other: '#{pane_id}')
+CLIENT=$(tmux list-clients -F '#{client_name}')
+shown() { tmux display-message -p -c "$CLIENT" '#{session_name} #{pane_id}'; }
+back() { tmux send-keys -K -c "$CLIENT" C-b; tmux send-keys -K -c "$CLIENT" C-t; }
+check "click remembers the pane the client showed" \
+  '[ "$(tmux show-options -gqv @jump_back)" = "$FROM" ]' 'tmux show-options -gqv @jump_back'
+back; wait_for '[ "$(shown)" = "other $FROM" ]'
+check "prefix + C-t shows that pane again" '[ "$(shown)" = "other $FROM" ]' 'shown'
+check "and remembers the pane it left" '[ "$(tmux show-options -gqv @jump_back)" = "$P1" ]' 'tmux show-options -gqv @jump_back'
+back; wait_for '[ "$(shown)" = "w $P1" ]'
+check "prefix + C-t again goes there" '[ "$(shown)" = "w $P1" ]' 'shown'
+env -i PATH=/usr/bin:/bin /bin/sh "$HOOK" jump "$T/bin/tmux" \
+  "$(tmux display-message -p -t "$P1" '#{socket_path}')" "$P1"
+check "click on the pane that is shown already keeps what is remembered" \
+  '[ "$(shown)" = "w $P1" ] && [ "$(tmux show-options -gqv @jump_back)" = "$FROM" ]' 'tmux show-options -gqv @jump_back'
+tmux set-option -gu @jump_back
+back; sleep 0.3
+check "prefix + C-t with nothing remembered stays" '[ "$(shown)" = "w $P1" ]' 'shown'
 
 echo "== the user comes to a pane with a notification"
 # The client has the focus (tmux takes that of a control mode client as given)
