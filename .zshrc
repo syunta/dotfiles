@@ -48,12 +48,13 @@ _docker-compose() { words=(docker compose "${words[@]:1}"); (( CURRENT++ )); _do
 compdef _docker-compose docker-compose
 
 # history search
-## ctrl+r, ctrl+s: pick from the whole history with fzf, words in any order.
-## In the list they go on by a page, to the older and to the newer commands
-## (by a line: ctrl+k and ctrl+j, as fzf sets them)
+## ctrl+r, ctrl+s: pick from the whole history with fzf, words in any order,
+## and run what is picked at once (zsh/fzf-history.zsh)
 ## (fzf also sets ctrl+t to insert a path and alt+c to change directory)
-FZF_CTRL_R_OPTS='--bind=ctrl-r:page-up,ctrl-s:page-down'
-command -v fzf > /dev/null && source <(fzf --zsh) && bindkey '^S' fzf-history-widget
+if command -v fzf > /dev/null; then
+  source <(fzf --zsh)
+  [ -r ~/.config/zsh/fzf-history.zsh ] && source ~/.config/zsh/fzf-history.zsh
+fi
 ## up, down: only the commands that start with what is typed so far
 ## (both sequences: which one a terminal sends depends on its mode)
 autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
