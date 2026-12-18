@@ -10,10 +10,6 @@ export TERM=xterm-256color
 # edit
 export WORDCHARS="*?_-.[]~=&!#$%^(){}<>"
 
-# go
-export GOPATH=$HOME
-export PATH=$PATH:$GOPATH/bin
-
 # Set PATH, MANPATH, etc., for Homebrew.
 eval "$(/opt/homebrew/bin/brew shellenv)"
 

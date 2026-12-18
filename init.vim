@@ -5,9 +5,6 @@ filetype plugin indent on
 
 call plug#begin('~/.local/share/nvim/plugged')
 
-Plug 'rust-lang/rust.vim'
-Plug 'eagletmt/ghcmod-vim'
-Plug 'neovimhaskell/haskell-vim'
 Plug 'w0ng/vim-hybrid'
 
 " for vim-iced
@@ -71,9 +68,7 @@ let g:syntastic_auto_loc_list = 1
 let g:syntastic_check_on_open = 1
 let g:syntastic_check_on_wq = 0
 
-let g:syntastic_rust_checkers = ['rustc']
 let g:syntastic_ruby_checkers = ['rubocop']
-let g:syntastic_haskell_checkers = ['hlint']
 
 " Use deoplete.
 let g:deoplete#enable_at_startup = 1

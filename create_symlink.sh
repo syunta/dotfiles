@@ -18,10 +18,8 @@ link() {
 link .gitconfig ~/.gitconfig
 link .gitignore_global ~/.gitignore_global
 link .tmux.conf ~/.tmux.conf
-link .vimrc ~/.vimrc
 link .zprofile ~/.zprofile
 link .zshrc ~/.zshrc
-link .ghci ~/.ghci
 link init.vim ~/.config/nvim/init.vim
 link mise/config.toml ~/.config/mise/config.toml
 link bin/tmux-snapshot ~/.local/bin/tmux-snapshot

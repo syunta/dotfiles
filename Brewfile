@@ -4,10 +4,7 @@
 
 brew 'zsh'
 brew 'git'
-brew 'zlib'
 brew 'gauche'
-brew 'nkf'
-brew 'redis'
 brew 'tmux'
 brew 'jq'
 brew 'terminal-notifier'

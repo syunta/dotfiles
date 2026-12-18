@@ -6,11 +6,8 @@
 	editor = nvim
 [alias]
   lg = log --graph --decorate --pretty=oneline --abbrev-commit
-  dcommit = svn dcommit --rmdir
 [rerere]
 	enabled = true
-[ghq]
-	root = ~/src
 [gpg]
 	program = gpg
 [rebase]
